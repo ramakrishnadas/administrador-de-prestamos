@@ -75,14 +75,20 @@ export default function ClienteForm({
     setSuccess(null);
 
     try {
-      
+      // Prepare data for API: Convert empty strings to null
+      const dataToSubmit = {
+        ...formData,
+        email: formData.email?.trim() === "" ? null : formData.email?.trim(),
+      };
+
+
       const method = id ? "PUT" : "POST";
       const response = await fetch(
         id ? `/api/cliente/${id}` : "/api/cliente",
         {
           method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(formData),
+          body: JSON.stringify(dataToSubmit),
         }
       );
 

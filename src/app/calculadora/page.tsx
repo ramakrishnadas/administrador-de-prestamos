@@ -3,7 +3,7 @@
 import { useState } from "react";
 import DataTable from "react-data-table-component";
 import { Frequency, PaymentScheduleRow, Result } from "../lib/defintions";
-import { formatDate, generateAmortizationSchedule } from "../lib/helpers";
+import { generateAmortizationSchedule } from "../lib/helpers";
 
 
 export default function LoanCalculator() {
@@ -85,9 +85,8 @@ export default function LoanCalculator() {
           sortFunction: (a: PaymentScheduleRow, b: PaymentScheduleRow) => parseFloat(a.saldo_capital_final) - parseFloat(b.saldo_capital_final) 
     },
     { name: "Fecha", selector: (row: PaymentScheduleRow) => {
-        const fecha = new Date(row.fecha_limite);
-        const formattedDate = formatDate(fecha);
-        return formattedDate;
+        const [year, month, day] = row.fecha_limite.split('-');
+        return `${day}/${month}/${year}`;
       } 
     }
   ]

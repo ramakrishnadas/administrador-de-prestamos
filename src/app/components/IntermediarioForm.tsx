@@ -66,13 +66,18 @@ export default function IntermediarioForm({
     setSuccess(null);
 
     try {
+      const dataToSubmit = {
+        ...formData,
+        email: formData.email?.trim() === "" ? null : formData.email?.trim(),
+      };
+
       const method = id ? "PUT" : "POST";
       const response = await fetch(
         id ? `/api/intermediario/${id}` : "/api/intermediario",
         {
           method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(formData),
+          body: JSON.stringify(dataToSubmit),
         }
       );
 

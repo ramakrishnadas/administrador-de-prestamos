@@ -64,7 +64,7 @@ export default function PrestamosPage() {
   
 
   const columns = [
-    { name: 'ID', selector: (row: Prestamo) => row.id, width: "80px" },
+    { name: 'ID', selector: (row: Prestamo) => row.id, width: "80px", id: "id" },
     { name: 'Cliente', selector: (row: Prestamo) => {
         const cliente = clientes?.find( (c: Cliente) => c.id === row.id_cliente);
         return cliente?.nombre_completo;
@@ -173,6 +173,8 @@ export default function PrestamosPage() {
             highlightOnHover
             pointerOnHover
             striped
+            defaultSortFieldId="id"
+            defaultSortAsc={true}
         />
       </div>
   );

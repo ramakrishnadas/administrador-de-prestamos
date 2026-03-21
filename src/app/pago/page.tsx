@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Pago } from "../lib/defintions";
 import DataTable from "react-data-table-component";
 import React from "react";
-import { fetchPagos, formatDate, toTitleCaseWord } from "../lib/helpers";
+import { fetchPagos, toTitleCaseWord } from "../lib/helpers";
 import Link from "next/link";
 import FilterComponent from "../components/FilterComponent";
 
@@ -42,11 +42,14 @@ export default function ClientesPage() {
     { name: 'Monto Capital', selector: (row: Pago) => row.monto_capital },
     { name: 'Monto Intereses', selector: (row: Pago) => row.monto_interes },
     { name: 'Fecha', selector: (row: Pago) => {
-        const fecha = new Date(row.fecha);
-        const formattedDate = formatDate(fecha);
-        return formattedDate;
-
-        }, grow: 2 
+        const date = row.fecha.toString();
+        const [year, month, day] = date.split('-');
+        return `${day}/${month}/${year}`;
+        }, 
+      grow: 2,
+      sortable: true,
+      id: "fecha",
+      sortFunction: (a: Pago, b: Pago) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime()
     },
      
     // {
@@ -80,6 +83,8 @@ export default function ClientesPage() {
               highlightOnHover
               pointerOnHover
               striped
+              defaultSortFieldId="fecha"
+              defaultSortAsc={true}
           />
         
         </div>

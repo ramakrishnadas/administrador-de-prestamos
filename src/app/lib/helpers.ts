@@ -209,7 +209,7 @@ export function generateAmortizationSchedule(
   annualInterestRate: number,
   totalPayments: number,
   frequency: Frequency,
-  startDate: Date = new Date()
+  startDate: Date
 ) {
   const diaPagoFijo = startDate.getDate();
 
@@ -271,7 +271,7 @@ export function generateAmortizationSchedule(
     let paymentDate;
     if (frequency === 'mensual') {
       const fechaBase = new Date(startDate);
-      fechaBase.setMonth(startDate.getMonth() + i);
+      fechaBase.setMonth(startDate.getMonth() + i - 1);
       paymentDate = calcularProximaFechaRecurrente(fechaBase, diaPagoFijo);
     } else {
       const daysPerPeriod: Record<Frequency, number> = {
@@ -327,101 +327,69 @@ export function generateReditosSchedule(
   monthlyInterestRate: number,
   numberOfPeriodsToProject: number,
   frequency: Frequency,
-  startDate: Date = new Date()
+  startDate: Date
 ) {
   const periodicRate = monthlyInterestRate / 100;
-  const balance = principal;
   const schedule = [];
-
-  // Validate startDate
-  if (isNaN(startDate.getTime())) {
-    throw new Error('Invalid start date provided');
-  }
-
-  console.log('Starting schedule generation with:', {
-    startDate: startDate.toString(),
-    startDateISO: startDate.toISOString(),
-    frequency,
-    periods: numberOfPeriodsToProject
-  });
-
+  
+  // Extract just the date components in local timezone
+  const startYear = startDate.getFullYear();
+  const startMonth = startDate.getMonth();
+  const startDay = startDate.getDate();
+  
+  // console.log('Starting date:', `${startYear}-${String(startMonth + 1).padStart(2, '0')}-${String(startDay).padStart(2, '0')}`);
+  
   for (let i = 1; i <= numberOfPeriodsToProject; i++) {
-    const interestPayment = parseFloat((balance * periodicRate).toFixed(2));
-    const minPayment = interestPayment;
-    const principalPayment = 0;
-
-    let paymentDate: Date;
+    const interestPayment = parseFloat((principal * periodicRate).toFixed(2));
+    
+    let year: number, month: number, day: number;
     
     if (frequency === 'mensual') {
-      // SIMPLE AND ROBUST: Use the first day of the month and then set the day
-      const baseDate = new Date(startDate);
+      // Add months manually
+      const totalMonths = startMonth + i;
+      year = startYear + Math.floor(totalMonths / 12);
+      month = totalMonths % 12;
       
-      // Calculate target month and year
-      const targetMonth = baseDate.getMonth() + i;
-      const targetYear = baseDate.getFullYear() + Math.floor(targetMonth / 12);
-      const finalMonth = targetMonth % 12;
+      // Calculate the day, handling month boundaries
+      const lastDayOfMonth = new Date(year, month + 1, 0).getDate();
+      day = Math.min(startDay, lastDayOfMonth);
       
-      // Get the last day of the target month to ensure we don't exceed it
-      const lastDayOfMonth = new Date(targetYear, finalMonth + 1, 0).getDate();
-      const paymentDay = Math.min(baseDate.getDate(), lastDayOfMonth);
+    } else if (frequency === 'quincenal') {
+      // Add 15 days
+      const date = new Date(startYear, startMonth, startDay);
+      date.setDate(startDay + (15 * i));
+      year = date.getFullYear();
+      month = date.getMonth();
+      day = date.getDate();
       
-      // Create the payment date safely
-      paymentDate = new Date(targetYear, finalMonth, paymentDay);
-      
-      console.log(`Period ${i} date calculation:`, {
-        baseDate: baseDate.toString(),
-        targetYear,
-        targetMonth: finalMonth,
-        paymentDay,
-        paymentDate: paymentDate.toString(),
-        isValid: !isNaN(paymentDate.getTime())
-      });
+    } else if (frequency === 'semanal') {
+      // Add 7 days
+      const date = new Date(startYear, startMonth, startDay);
+      date.setDate(startDay + (7 * i));
+      year = date.getFullYear();
+      month = date.getMonth();
+      day = date.getDate();
       
     } else {
-      const daysPerPeriod: Record<Exclude<Frequency, 'mensual'>, number> = {
-        semanal: 7,
-        quincenal: 15
-      };
-      
-      paymentDate = new Date(startDate);
-      paymentDate.setDate(startDate.getDate() + (daysPerPeriod[frequency] * i));
+      throw new Error(`Unknown frequency: ${frequency}`);
     }
-
-    // Validate paymentDate
-    if (isNaN(paymentDate.getTime())) {
-      console.error('Invalid payment date calculated - using fallback:', {
-        startDate: startDate.toString(),
-        frequency,
-        period: i,
-        calculatedDate: paymentDate
-      });
-      
-      // Fallback: use simple date addition
-      paymentDate = new Date(startDate);
-      paymentDate.setMonth(startDate.getMonth() + i);
-      
-      // If still invalid, use current date + months
-      if (isNaN(paymentDate.getTime())) {
-        paymentDate = new Date();
-        paymentDate.setMonth(paymentDate.getMonth() + i);
-      }
-    }
-
-    // Format the date as YYYY-MM-DD for database
-    const formattedDate = formatDateForDB(paymentDate);
+    
+    // Format as YYYY-MM-DD
+    const formattedDate = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    
+    console.log(`Period ${i}:`, formattedDate);
     
     schedule.push({
       numero_cuota: i,
-      saldo_capital_inicial: balance.toFixed(2),
-      pago_capital: principalPayment.toFixed(2),
+      saldo_capital_inicial: principal.toFixed(2),
+      pago_capital: '0.00',
       pago_interes: interestPayment.toFixed(2),
-      monto_cuota: minPayment.toFixed(2),
-      saldo_capital_final: balance.toFixed(2),
+      monto_cuota: interestPayment.toFixed(2),
+      saldo_capital_final: principal.toFixed(2),
       fecha_limite: formattedDate,
     });
   }
-
-  console.log('Successfully generated schedule with', schedule.length, 'periods');
+  
   return schedule;
 }
 

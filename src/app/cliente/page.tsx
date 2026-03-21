@@ -36,7 +36,7 @@ export default function ClientesPage() {
     );
 
   const columns = [
-    { name: 'ID', selector: (row: Cliente) => row.id, width: "80px" },
+    { name: 'ID', selector: (row: Cliente) => row.id, width: "80px", id: "id" },
     { name: 'Nombre Completo', selector: (row: Cliente) => row.nombre_completo, sortable: true, grow: 2},
     { name: 'Nro. de Teléfono', selector: (row: Cliente) => row.nro_telefono },
     { name: 'Dirección', selector: (row: Cliente) => row.direccion, wrap: true, grow: 2},
@@ -77,6 +77,8 @@ export default function ClientesPage() {
             onRowClicked={(row) => window.location.href = `/cliente/${row.id}`}
             highlightOnHover
             pointerOnHover
+            defaultSortFieldId="id"
+            defaultSortAsc={true}
         />
         
         </div>

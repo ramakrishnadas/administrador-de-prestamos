@@ -43,8 +43,15 @@ export default function PrestamoViewPage() {
   const nombresInversionistas = inversionistas.map( inversionista => inversionista?.nombre_completo).join(", ");
 
   async function deletePrestamo() {
+    const id_prestamo = id;
+    
+    if (!id_prestamo) {
+        console.error('ID is undefined or null');
+        
+        return;
+    }
     try {
-      const res = await fetch(`/api/prestamo/${id}`, { method: "DELETE" });
+      const res = await fetch(`/api/eliminar-prestamo/${id_prestamo}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Error al eliminar préstamo");
 
       setSuccess("Préstamo eliminado exitosamente.");
@@ -274,12 +281,12 @@ export default function PrestamoViewPage() {
 
               <div className="space-y-2">
                 <h2 className="text-lg font-semibold text-gray-800">Monto</h2>
-                <p className="text-gray-700">${prestamo.monto}</p>
+                <p className="text-gray-700">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(prestamo.monto))}</p>
               </div>
 
               <div className="space-y-2">
                 <h2 className="text-lg font-semibold text-gray-800">Saldo</h2>
-                <p className="text-gray-700">${prestamo.saldo}</p>
+                <p className="text-gray-700">{new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(prestamo.saldo))}</p>
               </div>
 
               <div className="space-y-2">

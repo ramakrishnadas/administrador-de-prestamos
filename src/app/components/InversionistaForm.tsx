@@ -73,13 +73,18 @@ export default function InversionistaForm({
     setSuccess(null);
 
     try {
+      const dataToSubmit = {
+        ...formData,
+        email: formData.email?.trim() === "" ? null : formData.email?.trim(),
+      };
+
       const method = id ? "PUT" : "POST";
       const response = await fetch(
         id ? `/api/inversionista/${id}` : "/api/inversionista",
         {
           method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(formData),
+          body: JSON.stringify(dataToSubmit),
         }
       );
 

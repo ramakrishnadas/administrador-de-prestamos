@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { fetchAvales, fetchClientes, fetchIntermediarios, fetchPrestamoById, fetchTiposPrestamo, formatDate, generateAmortizationSchedule, generateReditosSchedule, toTitleCaseWord } from "../lib/helpers"
+import { fetchAvales, fetchClientes, fetchIntermediarios, fetchPrestamoById, fetchTiposPrestamo, generateAmortizationSchedule, generateReditosSchedule, toTitleCaseWord } from "../lib/helpers"
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Aval, Cliente, Intermediario, TipoPrestamo, PrestamoInversionistaWithDetails, Prestamo, Result, Frequency, PaymentScheduleRow } from "../lib/defintions";
 import { EntityModal } from "./EntityModal";
@@ -11,6 +11,7 @@ import { InversionistaEntryModal } from "./InversionistaEntryModal";
 import IntermediarioForm from "./IntermediarioForm";
 import AvalForm from "./AvalForm";
 import DataTable from "react-data-table-component";
+import { format } from 'date-fns';
 
 type PrestamoFormProps = {
   onSave?: (prestamo: Prestamo) => void;
@@ -52,7 +53,7 @@ export default function PrestamoForm({
   const [frequency, setFrequency] = useState<Frequency>("mensual");
   const [result, setResult] = useState<Result | null>(null);
   const [paymentSchedule, setPaymentSchedule] = useState<PaymentScheduleRow[]>([]);
-  
+  const [showSubmitButton, setShowSubmitButton] = useState(false);
 
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -68,7 +69,16 @@ export default function PrestamoForm({
     const numericAmount = parseFloat(formData.monto);
     const numericRate = parseFloat(formData.tasa_interes);
     const numericTerm = formData.plazo;
-    const fechaInicio = new Date(formData.fecha_inicio);
+    // const fechaInicio = new Date(formData.fecha_inicio);
+
+    // ✅ FIX: Parse date as local timezone
+    const [year, month, day] = formData.fecha_inicio.split('-').map(Number);
+    const fechaInicio = new Date(year, month - 1, day, 12, 0, 0);
+    
+    console.log('Original fecha_inicio string:', formData.fecha_inicio);
+    console.log('Parsed fechaInicio:', fechaInicio);
+    console.log('Formatted for display:', format(fechaInicio, 'yyyy-MM-dd'));
+
 
     if (isNaN(numericAmount) || isNaN(numericRate) || isNaN(numericTerm)) return;
 
@@ -122,7 +132,7 @@ export default function PrestamoForm({
     } else if (tipoPrestamoNombre === "Reditos") {
       // Para Réditos, la tasa periódica se calcula de manera mensual (12 periodos al año)
       // ya que los pagos de interés son typically mensuales incluso si la frecuencia es diferente
-      const periodicRate = (numericRate / 100) / 12; // Siempre mensual para cálculo de interés
+      const periodicRate = (numericRate / 100); // Siempre mensual para cálculo de interés
       
       // Para Réditos, el "plazo" podría ser indefinido, así que proyectamos un número fijo de periodos
       const numberOfPeriodsToProject = numericTerm || 6; // Usar el plazo ingresado o 6 periodos por defecto
@@ -149,6 +159,12 @@ export default function PrestamoForm({
       throw new Error('Tipo de préstamo no válido');
     }
   }
+
+  useEffect(() => {
+    if (showSubmitButton) {
+      setShowSubmitButton(false);
+    }
+  }, [formData])
 
   useEffect(() => {
     const total = selectedInversionistas.reduce((sum, inv) => {
@@ -239,6 +255,8 @@ export default function PrestamoForm({
   setLoading(true);
   setError(null);
   setSuccess(null);
+  
+  setShowPaymentScheduleModal(false);
 
   try {
     const method = id ? "PUT" : "POST";
@@ -429,9 +447,8 @@ export default function PrestamoForm({
            sortFunction: (a: PaymentScheduleRow, b: PaymentScheduleRow) => parseFloat(a.saldo_capital_final) - parseFloat(b.saldo_capital_final) 
      },
      { name: "Fecha", selector: (row: PaymentScheduleRow) => {
-         const fecha = new Date(row.fecha_limite);
-         const formattedDate = formatDate(fecha);
-         return formattedDate;
+        const [year, month, day] = row.fecha_limite.split('-');
+        return `${day}/${month}/${year}`;
        } 
      }
    ]
@@ -649,14 +666,18 @@ export default function PrestamoForm({
           }>
             Ver cronograma de pagos
         </button>
-
-        <button
+        {showSubmitButton && (
+          <button
           type="submit"
-          className="w-full bg-blue-500 text-white py-2 rounded hover:bg-blue-600 disabled:bg-gray-400 cursor-pointer"
-          disabled={loading}
+          className="w-full bg-blue-500 text-white py-2 rounded hover:bg-blue-600 disabled:bg-gray-400 cursor-pointer disabled:cursor-not-allowed"
+          disabled={loading || !paymentSchedule?.length}
         >
           {loading ? "Guardando..." : id ? "Guardar Cambios" : "Registrar"}
         </button>
+        )
+
+        }
+        
       </form>
 
       <EntityModal
@@ -699,11 +720,20 @@ export default function PrestamoForm({
               >
                 ×
               </button>
-              <div className="mt-6 bg-gray-50 border border-gray-200 rounded p-4">
+              {tipoPrestamoNombre === "Reditos" && (
+                <div className="mt-6 bg-gray-50 border border-gray-200 rounded p-4">
+                  <h3 className="text-lg font-semibold mb-2">Resultado (esta es solo una proyección para un período de 6 meses):</h3>
+                  <p><strong>Total a pagar:</strong> {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(result?.totalToPay || ""))}</p>
+                  <p><strong>Pago mínimo {frequency}:</strong> {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(result?.paymentPerPeriod || ""))}</p>
+                </div>
+              )}
+              {tipoPrestamoNombre === "Financiamiento" && (
+                <div className="mt-6 bg-gray-50 border border-gray-200 rounded p-4">
                   <h3 className="text-lg font-semibold mb-2">Resultado:</h3>
-                  <p><strong>Total a pagar:</strong> ${result?.totalToPay}</p>
-                  <p><strong>Pago {frequency}:</strong> ${result?.paymentPerPeriod}</p>
-              </div>
+                  <p><strong>Total a pagar:</strong> {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(result?.totalToPay || ""))}</p>
+                  <p><strong>Pago {frequency}:</strong> {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(result?.paymentPerPeriod || ""))}</p>
+                </div>
+              )}
               <div className="mx-20 mt-8">
                 <h3 className="text-lg font-semibold mb-2">Cronograma de Pagos</h3>
                 <DataTable
@@ -714,6 +744,28 @@ export default function PrestamoForm({
                   dense
                   striped
                 />
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  className="mr-2.5 p-4 bg-blue-500 text-white py-2 rounded hover:bg-blue-600 disabled:bg-gray-400 cursor-pointer disabled:cursor-not-allowed"
+                  onClick={() => {
+                    setShowPaymentScheduleModal(false);
+                  }
+                }
+                >
+                  Regresar
+                </button>
+                <button
+                  type="button"
+                  className="p-4 bg-blue-500 text-white py-2 rounded hover:bg-blue-600 disabled:bg-gray-400 cursor-pointer disabled:cursor-not-allowed"
+                  onClick={() => {
+                    setShowSubmitButton(true);
+                    setShowPaymentScheduleModal(false);
+                  }}
+                >
+                  Confirmar
+                </button>
               </div>
             </div>
           </div>
