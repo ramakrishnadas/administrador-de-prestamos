@@ -43,11 +43,14 @@ export default function LoanCalculator() {
       paymentPerPeriod: paymentPerPeriod.toFixed(2),
     });
 
+    const startDate = new Date();
+
     const schedule = generateAmortizationSchedule(
       numericAmount,
       numericRate,
       numericTerm,
-      frequency
+      frequency,
+      startDate
     );
     setPaymentSchedule(schedule);
   };
