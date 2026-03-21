@@ -161,10 +161,13 @@ export default function PrestamoForm({
   }
 
   useEffect(() => {
-    if (showSubmitButton) {
-      setShowSubmitButton(false);
-    }
-  }, [formData])
+    setShowSubmitButton(prev => {
+      if (prev) {
+        return false;
+      }
+      return prev;
+    });
+  }, [formData]) // ✅ No need for showSubmitButton in dependencies
 
   useEffect(() => {
     const total = selectedInversionistas.reduce((sum, inv) => {

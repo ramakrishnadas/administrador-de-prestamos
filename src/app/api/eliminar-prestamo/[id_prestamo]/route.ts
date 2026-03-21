@@ -28,7 +28,7 @@ export async function DELETE(
       return NextResponse.json({ error: 'Préstamo no encontrado' }, { status: 404 });
     }
 
-    const { saldo } = prestamoExists.rows[0];
+    // const { saldo } = prestamoExists.rows[0];
 
     // Additional validation: Check if loan has outstanding balance
     // if (parseFloat(saldo) > 0) {
