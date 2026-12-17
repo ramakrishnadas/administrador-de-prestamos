@@ -88,34 +88,36 @@ export function InversionistaEntryModal({
     });
   };
 
-  return (
-    <div className="fixed inset-0 bg-opacity-40 backdrop-blur-md flex items-center justify-center z-50 p-4">
-      <div className="bg-white p-6 rounded-2xl shadow-lg max-w-2xl w-full relative max-h-[90vh] overflow-y-auto space-y-4">
-        <h3 className="text-lg font-bold text-gray-800">
-          Agregar Inversionista
-        </h3>
+  const totalPercentage =
+    (parseFloat(gananciaInv) || 0) + (parseFloat(gananciaAdm) || 0);
 
-        <div className="space-y-2">
-          <label className="block text-sm font-medium text-gray-700">
-            Seleccionar Inversionista
-          </label>
-          <select
-            onChange={(e) => setSelectedId(Number(e.target.value))}
-            value={selectedId ?? ""}
-            className="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring focus:ring-blue-300"
-          >
-            <option value="">Seleccionar...</option>
-            {existingInversionistas.map((inv) => (
-              <option key={inv.id} value={inv.id}>
-                {inv.nombre_completo}
-              </option>
-            ))}
-          </select>
+  return (
+    <div className="fixed inset-0 bg-black/40 backdrop-blur-md flex items-center justify-center z-50 p-4">
+      <div className="bg-white border border-gray-200/80 p-6 lg:p-8 rounded-2xl shadow-xl max-w-2xl w-full relative max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b border-gray-200 pb-4 mb-6">
+          <h3 className="text-2xl font-bold text-gray-900">
+            Agregar Inversionista
+          </h3>
           <button
-            className="text-sm text-blue-600 hover:underline cursor-pointer"
-            onClick={() => setShowInversionistaModal(true)}
+            type="button"
+            onClick={onCancel}
+            className="text-gray-400 hover:text-gray-600 hover:bg-gray-100 p-1.5 rounded-lg transition-colors cursor-pointer"
+            title="Cerrar"
           >
-            ➕ Nuevo Inversionista
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              className="h-5 w-5"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M6 18L18 6M6 6l12 12"
+              />
+            </svg>
           </button>
         </div>
 
@@ -124,81 +126,163 @@ export function InversionistaEntryModal({
             e.preventDefault();
             handleSubmit();
           }}
-          className="space-y-4"
+          className="space-y-6"
         >
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="space-y-1">
-              <label className="block text-sm font-medium text-gray-700">
-                Monto Invertido
+          {/* Tarjeta 1: Selección de Inversionista */}
+          <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-4">
+            <h4 className="text-base font-semibold text-gray-800 border-b border-gray-100 pb-2">
+              Inversionista
+            </h4>
+
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Seleccionar Inversionista
               </label>
-              <input
-                type="number"
-                min="0"
-                required
-                value={monto}
-                onChange={(e) => setMonto(e.target.value)}
-                className="border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring focus:ring-blue-300 text-sm w-full"
-              />
-            </div>
-            <div className="space-y-1">
-              <label className="block text-sm font-medium text-gray-700">
-                Ganancia Inversionista
-              </label>
-              <div className="relative">
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
+              <div className="flex gap-2">
+                <select
+                  onChange={(e) =>
+                    setSelectedId(e.target.value ? Number(e.target.value) : null)
+                  }
+                  value={selectedId ?? ""}
                   required
-                  value={gananciaInv}
-                  onChange={(e) => handleGananciaInvChange(e.target.value)}
-                  className="border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring focus:ring-blue-300 text-sm w-full"
-                />
-                <span className="absolute right-3 top-2 text-gray-500 text-sm">%</span>
-              </div>
-            </div>
-            <div className="space-y-1">
-              <label className="block text-sm font-medium text-gray-700">
-                Ganancia Administrador
-              </label>
-              <div className="relative">
-                <input
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.1"
-                  required
-                  value={gananciaAdm}
-                  onChange={(e) => handleGananciaAdmChange(e.target.value)}
-                  className="border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring focus:ring-blue-300 text-sm w-full"
-                />
-                <span className="absolute right-3 top-2 text-gray-500 text-sm">%</span>
+                  className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+                >
+                  <option value="">Selecciona un inversionista</option>
+                  {existingInversionistas.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {inv.nombre_completo}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setShowInversionistaModal(true)}
+                  className="p-2.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-lg border border-blue-100 hover:border-blue-200 transition-colors cursor-pointer"
+                  title="Crear inversionista nuevo"
+                >
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className="h-4 w-4"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M12 4v16m8-8H4"
+                    />
+                  </svg>
+                </button>
               </div>
             </div>
           </div>
 
-          {/* Display total percentage */}
-          <div className="text-center text-sm text-gray-600">
-            Total: {parseFloat(gananciaInv) + parseFloat(gananciaAdm)}%
+          {/* Tarjeta 2: Aportación y Ganancias */}
+          <div className="bg-white p-5 rounded-xl border border-gray-200 shadow-sm space-y-4">
+            <h4 className="text-base font-semibold text-gray-800 border-b border-gray-100 pb-2">
+              Aportación y Distribución de Ganancias
+            </h4>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Monto Invertido
+                </label>
+                <div className="relative rounded-lg shadow-sm">
+                  <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                    <span className="text-gray-400 text-sm">$</span>
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    required
+                    placeholder="0.00"
+                    value={monto}
+                    onChange={(e) => setMonto(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg pl-7 pr-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Ganancia Inversionista
+                </label>
+                <div className="relative rounded-lg shadow-sm">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    required
+                    value={gananciaInv}
+                    onChange={(e) => handleGananciaInvChange(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-8 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+                  />
+                  <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+                    <span className="text-gray-400 text-sm">%</span>
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                  Ganancia Administrador
+                </label>
+                <div className="relative rounded-lg shadow-sm">
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.1"
+                    required
+                    value={gananciaAdm}
+                    onChange={(e) => handleGananciaAdmChange(e.target.value)}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 pr-8 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+                  />
+                  <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+                    <span className="text-gray-400 text-sm">%</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Display total percentage */}
+            <div className="flex items-center justify-between bg-gray-50 border border-gray-200/80 rounded-lg px-4 py-2.5 text-sm">
+              <span className="text-gray-600 font-medium">
+                Distribución Total
+              </span>
+              <span
+                className={`font-semibold px-2.5 py-0.5 rounded-full text-xs border ${
+                  Math.abs(totalPercentage - 100) < 0.01
+                    ? "bg-green-50 text-green-700 border-green-200"
+                    : "bg-amber-50 text-amber-700 border-amber-200"
+                }`}
+              >
+                {Number.isInteger(totalPercentage)
+                  ? totalPercentage
+                  : totalPercentage.toFixed(1)}
+                %
+              </span>
+            </div>
           </div>
 
-          <div className="flex justify-end space-x-3 pt-4">
+          {/* Acciones principales */}
+          <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-6 border-t border-gray-200">
             <button
               type="button"
               onClick={onCancel}
-              className="bg-gray-200 text-gray-800 px-4 py-2 rounded hover:bg-gray-300 cursor-pointer"
+              className="px-6 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-semibold transition-colors cursor-pointer"
             >
               Cancelar
             </button>
             <button
               type="submit"
               disabled={!selectedId}
-              className={`px-4 py-2 rounded cursor-pointer ${
-                !selectedId
-                  ? "bg-blue-300 text-white cursor-not-allowed"
-                  : "bg-blue-600 text-white hover:bg-blue-700"
-              }`}
+              className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 disabled:bg-gray-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
             >
               Guardar
             </button>

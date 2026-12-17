@@ -7,9 +7,15 @@ import React from "react";
 import { fetchAvales } from "../lib/helpers";
 import Link from "next/link";
 import FilterComponent from "../components/FilterComponent";
+import {
+  dataTableCustomStyles,
+  DEFAULT_ROWS_PER_PAGE,
+  PAGINATION_ROWS_OPTIONS,
+  paginationComponentOptions,
+} from "../lib/tableStyles";
 
 const ExpandedComponent: React.FC<ExpanderComponentProps<Aval>> = ({ data }) => {
-  const [success, setSuccess] = React.useState<string | null>(null); // Success state
+  const [success, setSuccess] = React.useState<string | null>(null);
   const [showModal, setShowModal] = React.useState(false);
 
   const queryClient = useQueryClient();
@@ -19,128 +25,169 @@ const ExpandedComponent: React.FC<ExpanderComponentProps<Aval>> = ({ data }) => 
       const res = await fetch(`/api/aval/${data.id}`, { method: "DELETE" });
       if (!res.ok) throw new Error("Error al eliminar aval");
 
-      setSuccess("Aval eliminado exitosamente."); // Set success message
-      setTimeout(() => queryClient.invalidateQueries({ queryKey: ["aval"] }), 1500); // Delay redirect to show message
+      setSuccess("Aval eliminado exitosamente.");
+      setTimeout(() => queryClient.invalidateQueries({ queryKey: ["aval"] }), 1500);
     } catch (error) {
       console.error(error);
     }
   }
-	return (
+
+  return (
     <>
-      <div className="flex p-5 border-1 border-gray-400 space-x-4 justify-evenly items-center">
-        <p><span className="font-bold">Domicilio:</span> {data.domicilio}</p>
-        <p><span className="font-bold">Domicilio Laboral:</span> {data.domicilio_laboral}</p>
-        <Link href={`/aval/${data.id}/editar`} className="text-blue-500 ml-2 hover:bg-gray-200 p-2 rounded-sm">
-          Editar
-        </Link>
-        <button
-          className="bg-red-500 text-white p-2 rounded hover:bg-red-700 focus:outline-none cursor-pointer"
-          onClick={() => setShowModal(true)}
-        >
-          Eliminar
-        </button>
+      <div className="bg-slate-50/80 border-b border-gray-200 px-6 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 text-sm text-gray-700">
+        <div className="flex flex-wrap gap-x-8 gap-y-2">
+          <p>
+            <span className="font-semibold text-gray-900">Domicilio:</span>{" "}
+            {data.domicilio || "N/A"}
+          </p>
+          <p>
+            <span className="font-semibold text-gray-900">Domicilio Laboral:</span>{" "}
+            {data.domicilio_laboral || "N/A"}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <Link
+            href={`/aval/${data.id}/editar`}
+            className="px-3.5 py-1.5 text-sm font-medium text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-100 transition-colors"
+          >
+            Editar
+          </Link>
+          <button
+            type="button"
+            className="px-3.5 py-1.5 text-sm font-medium text-red-600 bg-red-50 hover:bg-red-100 rounded-lg border border-red-100 transition-colors cursor-pointer"
+            onClick={() => setShowModal(true)}
+          >
+            Eliminar
+          </button>
+        </div>
       </div>
 
-      {/* Custom Modal */}
+      {/* Delete Confirmation Modal */}
       {showModal && (
-          <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50">
-            <div className="bg-white p-6 rounded-lg shadow-lg w-96">
-              {success ? (
-                  <p className="text-green-600 text-center font-medium">{success}</p>
-                ) : (
-                  <>
-                    <p className="mb-4 text-lg font-medium text-gray-800 text-center">
-                      ¿Estás seguro de que deseas eliminar este aval?
-                    </p>
-                    <div className="flex justify-center space-x-4">
-                      <button
-                        className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-700 cursor-pointer"
-                        onClick={deleteAval}
-                      >
-                        Sí, eliminar
-                      </button>
-                      <button
-                        className="bg-gray-300 px-4 py-2 rounded hover:bg-gray-400 cursor-pointer"
-                        onClick={() => setShowModal(false)}
-                      >
-                        Cancelar
-                      </button>
-                    </div>
-                  </>
-                )}
-            </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-md p-4">
+          <div className="bg-white border border-gray-200/80 p-6 rounded-2xl shadow-xl w-full max-w-md">
+            {success ? (
+              <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg text-sm text-center font-medium">
+                {success}
+              </div>
+            ) : (
+              <>
+                <h3 className="text-lg font-bold text-gray-900 mb-2">
+                  Eliminar Aval
+                </h3>
+                <p className="text-sm text-gray-600 mb-6">
+                  ¿Estás seguro de que deseas eliminar a <span className="font-semibold text-gray-900">{data.nombre_completo}</span>? Esta acción no se puede deshacer.
+                </p>
+                <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+                  <button
+                    type="button"
+                    className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-semibold transition-colors cursor-pointer"
+                    onClick={() => setShowModal(false)}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors shadow-sm cursor-pointer"
+                    onClick={deleteAval}
+                  >
+                    Sí, eliminar
+                  </button>
+                </div>
+              </>
+            )}
           </div>
-        )}
+        </div>
+      )}
     </>
   );
 };
 
 export default function AvalesPage() {
   const [filterText, setFilterText] = React.useState('');
-	const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
+  const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
   const [currentRow, setCurrentRow] = React.useState<Aval | null>(null);
 
-  const subHeaderComponentMemo = React.useMemo(() => {
-		const handleClear = () => {
-			if (filterText) {
-				setResetPaginationToggle(!resetPaginationToggle);
-				setFilterText('');
-			}
-		};
-
-		return (
-			<FilterComponent onFilter={e => setFilterText(e.target.value)} onClear={handleClear} filterText={filterText} />
-		);
-	}, [filterText, resetPaginationToggle]);
+  const handleClear = () => {
+    if (filterText) {
+      setResetPaginationToggle(!resetPaginationToggle);
+      setFilterText('');
+    }
+  };
 
   const { data: avales, isLoading } = useQuery({ queryKey: ["aval"], queryFn: fetchAvales });
 
-  if (isLoading) 
+  if (isLoading)
     return (
-      <div className="flex items-center justify-center h-screen">
-          <p className="text-lg font-medium">Cargando...</p>
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <p className="text-base font-medium text-gray-500">Cargando...</p>
       </div>
     );
 
   const columns = [
-    { name: 'ID', selector: (row: Aval) => row.id, width: "80px" },
-    { name: 'Nombre Completo', selector: (row: Aval) => row.nombre_completo, sortable: true, grow: 2},
+    { name: 'ID', selector: (row: Aval) => row.id, width: "75px" },
+    { name: 'Nombre Completo', selector: (row: Aval) => row.nombre_completo, sortable: true, grow: 2 },
     { name: 'Nro. de Teléfono', selector: (row: Aval) => row.nro_telefono },
     { name: 'Ocupación', selector: (row: Aval) => row.ocupacion, sortable: true },
-    { name: 'Enlace de Comprobante', selector: (row: Aval) => row.link_comprobante, grow: 2, wrap: true},
+    { name: 'Enlace de Comprobante', selector: (row: Aval) => row.link_comprobante, grow: 2, wrap: true },
   ];
 
-	const filteredItems = avales.filter(
-		(c: Aval) => c.nombre_completo && c.nombre_completo.toLowerCase().includes(filterText.toLowerCase()) ||
-        (c.nro_telefono && c.nro_telefono.toLowerCase().includes(filterText.toLowerCase()))
-	);
+  const filteredItems = (avales ?? []).filter(
+    (c: Aval) =>
+      (c.nombre_completo && c.nombre_completo.toLowerCase().includes(filterText.toLowerCase())) ||
+      (c.nro_telefono && c.nro_telefono.toLowerCase().includes(filterText.toLowerCase()))
+  );
 
   return (
-      <div className="mx-20">
-        <h1 className="text-xl font-bold m-8">Avales</h1>
-        <Link href="/aval/nuevo" className="text-white mx-8 my-10 bg-slate-700 hover:bg-gray-200 hover:text-slate-700 p-[15px] rounded-sm">Registrar Aval</Link>
-        
-        <DataTable
-            title=""
-            columns={columns}
-            data={filteredItems}
-            pagination
-            paginationResetDefaultPage={resetPaginationToggle}
-            paginationPerPage={15}
-            subHeader
-            subHeaderComponent={subHeaderComponentMemo}
-            persistTableHead
-            highlightOnHover
-            pointerOnHover
-            striped
-            expandableRows 
-            expandableRowExpanded={(row) => (row === currentRow)}
-            expandableRowsComponent={ExpandedComponent}
-            onRowExpandToggled={(bool, row) => setCurrentRow(row)}
-            expandOnRowClicked
-        />
-        
-      
+    <div className="max-w-7xl mx-auto space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <h1 className="text-2xl font-bold text-gray-900">Avales</h1>
+        <Link
+          href="/aval/nuevo"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-sm shadow-blue-500/20 hover:shadow-md hover:shadow-blue-500/25 active:scale-98"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Registrar Aval
+        </Link>
       </div>
+
+      <div className="bg-white border border-gray-200/80 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <span className="text-sm text-gray-500">
+            {filteredItems.length} {filteredItems.length === 1 ? "aval" : "avales"}
+          </span>
+          <FilterComponent
+            onFilter={(e) => setFilterText(e.target.value)}
+            onClear={handleClear}
+            filterText={filterText}
+            placeholder="Filtrar por nombre o teléfono..."
+          />
+        </div>
+
+        <DataTable
+          title=""
+          columns={columns}
+          data={filteredItems}
+          pagination
+          paginationResetDefaultPage={resetPaginationToggle}
+          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+          paginationComponentOptions={paginationComponentOptions}
+          customStyles={dataTableCustomStyles}
+          persistTableHead
+          highlightOnHover
+          pointerOnHover
+          striped
+          expandableRows
+          expandableRowExpanded={(row) => row === currentRow}
+          expandableRowsComponent={ExpandedComponent}
+          onRowExpandToggled={(expanded, row) => setCurrentRow(expanded ? row : null)}
+          expandOnRowClicked
+          noDataComponent={<div className="py-8 text-sm text-gray-500">No hay avales para mostrar.</div>}
+        />
+      </div>
+    </div>
   );
 }

@@ -4,89 +4,124 @@ import { useQuery } from "@tanstack/react-query";
 import { Pago } from "../lib/defintions";
 import DataTable from "react-data-table-component";
 import React from "react";
-import { fetchPagos, toTitleCaseWord } from "../lib/helpers";
+import { fetchPagos, toTitleCaseWord, formatDateString } from "../lib/helpers";
 import Link from "next/link";
 import FilterComponent from "../components/FilterComponent";
+import {
+  dataTableCustomStyles,
+  DEFAULT_ROWS_PER_PAGE,
+  PAGINATION_ROWS_OPTIONS,
+  paginationComponentOptions,
+} from "../lib/tableStyles";
 
-export default function ClientesPage() {
-  
+export default function PagosPage() {
   const [filterText, setFilterText] = React.useState('');
-	const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
+  const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
 
-  const subHeaderComponentMemo = React.useMemo(() => {
-		const handleClear = () => {
-			if (filterText) {
-				setResetPaginationToggle(!resetPaginationToggle);
-				setFilterText('');
-			}
-		};
-
-		return (
-			<FilterComponent onFilter={e => setFilterText(e.target.value)} onClear={handleClear} filterText={filterText} />
-		);
-	}, [filterText, resetPaginationToggle]);
+  const handleClear = () => {
+    if (filterText) {
+      setResetPaginationToggle(!resetPaginationToggle);
+      setFilterText('');
+    }
+  };
 
   const { data: pagos, isLoading } = useQuery({ queryKey: ["pago"], queryFn: fetchPagos });
 
-  if (isLoading) 
+  if (isLoading)
     return (
-      <div className="flex items-center justify-center h-screen">
-          <p className="text-lg font-medium">Cargando...</p>
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <p className="text-base font-medium text-gray-500">Cargando...</p>
       </div>
     );
 
   const columns = [
-    { name: 'ID de Préstamo', selector: (row: Pago) => row.id_prestamo, width: "120px" },
-    { name: 'Método de Pago', selector: (row: Pago) => { return toTitleCaseWord(row.metodo_de_pago) }, sortable: true, grow: 2},
-    { name: 'Monto Pagado', selector: (row: Pago) => row.monto_total },
-    { name: 'Monto Capital', selector: (row: Pago) => row.monto_capital },
-    { name: 'Monto Intereses', selector: (row: Pago) => row.monto_interes },
-    { name: 'Fecha', selector: (row: Pago) => {
-        const date = row.fecha.toString();
-        const [year, month, day] = date.split('-');
-        return `${day}/${month}/${year}`;
-        }, 
+    { name: 'ID de Préstamo', selector: (row: Pago) => row.id_prestamo, width: "140px" },
+    { name: 'Método de Pago', selector: (row: Pago) => { return toTitleCaseWord(row.metodo_de_pago) }, sortable: true, grow: 2 },
+    {
+      name: 'Monto Pagado',
+      selector: (row: Pago) => row.monto_total,
+      sortable: true,
+      format: (row: Pago) =>
+        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.monto_total)),
+      sortFunction: (a: Pago, b: Pago) => parseFloat(a.monto_total) - parseFloat(b.monto_total),
+    },
+    {
+      name: 'Monto Capital',
+      selector: (row: Pago) => row.monto_capital,
+      sortable: true,
+      format: (row: Pago) =>
+        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.monto_capital)),
+      sortFunction: (a: Pago, b: Pago) => parseFloat(a.monto_capital) - parseFloat(b.monto_capital),
+    },
+    {
+      name: 'Monto Intereses',
+      selector: (row: Pago) => row.monto_interes,
+      sortable: true,
+      format: (row: Pago) =>
+        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.monto_interes)),
+      sortFunction: (a: Pago, b: Pago) => parseFloat(a.monto_interes) - parseFloat(b.monto_interes),
+    },
+    {
+      name: 'Fecha',
+      selector: (row: Pago) => formatDateString(row.fecha),
       grow: 2,
       sortable: true,
       id: "fecha",
-      sortFunction: (a: Pago, b: Pago) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime()
+      sortFunction: (a: Pago, b: Pago) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime(),
     },
-     
-    // {
-    //   name: '',
-    //   cell: (row: Cliente) => (
-    //     <Link href={`/aval/${row.id}/editar`} className="text-blue-500 ml-2 hover:bg-gray-200 p-2 rounded-sm">
-    //       Editar
-    //     </Link>
-    //   ),
-    // },
   ];
 
-	const filteredItems = pagos.filter(
-		(p: Pago) => p.id_prestamo && String(p.id_prestamo).toLowerCase().includes(filterText.toLowerCase())
-	);
+  const filteredItems = (pagos ?? []).filter(
+    (p: Pago) => p.id_prestamo && String(p.id_prestamo).toLowerCase().includes(filterText.toLowerCase())
+  );
 
-    return (
-        <div className="mx-20">
-          <h1 className="text-xl font-bold m-8">Pagos</h1>
-          <Link href="/pago/nuevo" className="text-white mx-8 my-10 bg-slate-700 hover:bg-gray-200 hover:text-slate-700 p-[15px] rounded-sm">Registrar Pago</Link>
-          
-          <DataTable
-              title=""
-              columns={columns}
-              data={filteredItems}
-              pagination
-              paginationResetDefaultPage={resetPaginationToggle}
-              subHeader
-              subHeaderComponent={subHeaderComponentMemo}
-              persistTableHead
-              highlightOnHover
-              pointerOnHover
-              striped
-              defaultSortFieldId="fecha"
-              defaultSortAsc={true}
+  return (
+    <div className="max-w-7xl mx-auto space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <h1 className="text-2xl font-bold text-gray-900">Pagos</h1>
+        <Link
+          href="/pago/nuevo"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-sm shadow-blue-500/20 hover:shadow-md hover:shadow-blue-500/25 active:scale-98"
+        >
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Registrar Pago
+        </Link>
+      </div>
+
+      <div className="bg-white border border-gray-200/80 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <span className="text-sm text-gray-500">
+            {filteredItems.length} {filteredItems.length === 1 ? "registro" : "registros"}
+          </span>
+          <FilterComponent
+            onFilter={(e) => setFilterText(e.target.value)}
+            onClear={handleClear}
+            filterText={filterText}
+            placeholder="Filtrar por ID de préstamo..."
           />
-        
         </div>
+
+        <DataTable
+          title=""
+          columns={columns}
+          data={filteredItems}
+          pagination
+          paginationResetDefaultPage={resetPaginationToggle}
+          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+          paginationComponentOptions={paginationComponentOptions}
+          customStyles={dataTableCustomStyles}
+          persistTableHead
+          highlightOnHover
+          pointerOnHover
+          striped
+          defaultSortFieldId="fecha"
+          defaultSortAsc={true}
+          noDataComponent={<div className="py-8 text-sm text-gray-500">No hay pagos para mostrar.</div>}
+        />
+      </div>
+    </div>
   );
 }

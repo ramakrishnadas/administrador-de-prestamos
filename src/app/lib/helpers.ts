@@ -118,14 +118,30 @@ export async function fetchCronogramaById(id_prestamo: string): Promise<Cronogra
     return res.json();
 }
 
-export function formatDate(fecha: Date) {
-    const day = String(fecha.getDate()).padStart(2, '0');
-    const month = String(fecha.getMonth() + 1).padStart(2, '0'); // Months are 0-based
-    const year = fecha.getFullYear();
-    if (!day || !month || !year) return "";
+export function formatDateString(dateInput: string | Date | null | undefined): string {
+    if (!dateInput) return "";
     
-    const formattedDate = `${day}/${month}/${year}`;
-    return formattedDate;
+    // If it's a Date object, convert to ISO string
+    const str = dateInput instanceof Date ? dateInput.toISOString() : dateInput.toString();
+    
+    // Check if it starts with standard YYYY-MM-DD pattern to parse without timezone shifting
+    const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (match) {
+        const [_, year, month, day] = match;
+        return `${day}/${month}/${year}`;
+    }
+    
+    // Fallback parsing via UTC components
+    const date = new Date(str);
+    if (isNaN(date.getTime())) return "";
+    const day = String(date.getUTCDate()).padStart(2, '0');
+    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
+    const year = date.getUTCFullYear();
+    return `${day}/${month}/${year}`;
+}
+
+export function formatDate(fecha: Date) {
+    return formatDateString(fecha);
 }
 
 export function getDaysBetweenDateStrings(dateStr1: string, dateStr2: string): number {

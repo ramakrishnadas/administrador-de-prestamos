@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import Providers from "./providers";
-import NavBar from "./components/NavBar";
+import AppShell from "./components/AppShell";
 import { getServerSession } from "next-auth";
 import { authOptions } from "./lib/authOptions";
 
@@ -26,17 +26,17 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-
   const session = await getServerSession(authOptions);
 
   return (
-    <html lang="en">
+    <html lang="es">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-slate-50`}
       >
-        <NavBar session={!!session}/>
         <Providers>
-          {children}
+          <AppShell session={!!session} user={session?.user}>
+            {children}
+          </AppShell>
         </Providers>
       </body>
     </html>

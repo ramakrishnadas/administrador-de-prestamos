@@ -109,63 +109,94 @@ export default function IntermediarioForm({
   };
 
   return (
-    <div className="bg-white shadow-md rounded px-8 py-6 max-w-lg mx-auto">
-      <h2 className="text-xl font-semibold mb-4 text-black">{id ? "Editar Intermediario" : "Registrar Intermediario"}</h2>
-      {error && <p className="text-red-500 mb-2">{error}</p>}
-      {success && <p className="text-green-500 mb-2">{success}</p>}
+    <div
+      className={
+        onCancel
+          ? "w-full"
+          : "bg-white shadow-sm border border-gray-200/80 rounded-2xl p-6 lg:p-8 max-w-2xl mx-auto"
+      }
+    >
+      <h2 className="text-2xl font-bold mb-6 text-gray-900 border-b border-gray-200 pb-4">
+        {id ? "Editar Intermediario" : "Registrar Intermediario"}
+      </h2>
+      {error && (
+        <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm mb-4">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg text-sm mb-4">
+          {success}
+        </div>
+      )}
 
-      <form onSubmit={handleSubmit}>
-        <div className="mb-4">
-          <label className="block text-gray-700">Nombre Completo</label>
-          <input
-            type="text"
-            name="nombre_completo"
-            value={formData.nombre_completo}
-            onChange={handleChange}
-            required
-            className="w-full border px-3 py-2 rounded text-black"
-          />
+      <form onSubmit={handleSubmit} className="space-y-6">
+        <div className="bg-white p-6 rounded-xl border border-gray-200 shadow-sm space-y-4">
+          <h3 className="text-lg font-semibold text-gray-800 border-b border-gray-100 pb-2 mb-2">
+            Información de Contacto
+          </h3>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Nombre Completo
+            </label>
+            <input
+              type="text"
+              name="nombre_completo"
+              value={formData.nombre_completo}
+              onChange={handleChange}
+              required
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Número de Teléfono
+            </label>
+            <input
+              type="text"
+              name="nro_telefono"
+              value={formData.nro_telefono}
+              onChange={handleChange}
+              required
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Email
+            </label>
+            <input
+              type="email"
+              name="email"
+              value={formData.email}
+              onChange={handleChange}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+            />
+          </div>
         </div>
 
-        <div className="mb-4">
-          <label className="block text-gray-700">Número de Teléfono</label>
-          <input
-            type="text"
-            name="nro_telefono"
-            value={formData.nro_telefono}
-            onChange={handleChange}
-            required
-            className="w-full border px-3 py-2 rounded text-black"
-          />
-        </div>
-
-        <div className="mb-4">
-          <label className="block text-gray-700">Email</label>
-          <input
-            type="email"
-            name="email"
-            value={formData.email}
-            onChange={handleChange}
-            className="w-full border px-3 py-2 rounded text-black"
-          />
-        </div>
-
-        <button
-          type="submit"
-          className="w-full bg-blue-500 text-white py-2 rounded hover:bg-blue-600 disabled:bg-gray-400 cursor-pointer"
-          disabled={loading}
-        >
-          {loading ? "Guardando..." : id ? "Guardar Cambios" : "Registrar"}
-        </button>
-        {onCancel && (
+        {/* Acciones principales */}
+        <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-6 border-t border-gray-200">
+          {onCancel && (
+            <button
+              type="button"
+              onClick={onCancel}
+              className="px-6 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Cancelar
+            </button>
+          )}
           <button
-            type="button"
-            onClick={onCancel}
-            className="w-full mt-2 bg-gray-300 text-black py-2 rounded hover:bg-gray-400 cursor-pointer"
+            type="submit"
+            className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 disabled:bg-gray-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
+            disabled={loading}
           >
-            Cancelar
+            {loading ? "Guardando..." : id ? "Guardar Cambios" : "Registrar"}
           </button>
-        )}
+        </div>
       </form>
     </div>
   );

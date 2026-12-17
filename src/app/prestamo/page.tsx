@@ -4,9 +4,15 @@ import { useQuery } from "@tanstack/react-query";
 import { Cliente, Prestamo, TipoPrestamo } from "../lib/defintions";
 import DataTable from "react-data-table-component";
 import React from "react";
-import { fetchClientes, fetchPrestamos, fetchTiposPrestamo, formatDate, getLastPaymentDate } from "../lib/helpers";
+import { fetchClientes, fetchPrestamos, fetchTiposPrestamo, getLastPaymentDate, formatDateString } from "../lib/helpers";
 import Link from "next/link";
 import FilterComponent from "../components/FilterComponent";
+import {
+  dataTableCustomStyles,
+  DEFAULT_ROWS_PER_PAGE,
+  PAGINATION_ROWS_OPTIONS,
+  paginationComponentOptions,
+} from "../lib/tableStyles";
 
 function FechaUltimoPagoCell({ id }: { id: number }) {
   const [fecha, setFecha] = React.useState<Date | null | undefined>(undefined);
@@ -26,27 +32,21 @@ function FechaUltimoPagoCell({ id }: { id: number }) {
   if (fecha === undefined) return <span>Cargando...</span>;
   if (fecha === null) return <span>N/A</span>;
 
-  return <span>{fecha ? formatDate(new Date(fecha)) : 'Cargando...'}</span>;
+  return <span>{fecha ? formatDateString(fecha) : 'Cargando...'}</span>;
 }
 
 export default function PrestamosPage() {
-  
+
   const [filterText, setFilterText] = React.useState('');
-	const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
+  const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
   const [tipoPrestamoFilter, setTipoPrestamoFilter] = React.useState<'Todos' | 'Financiamiento' | 'Reditos'>('Todos');
 
-  const subHeaderComponentMemo = React.useMemo(() => {
-		const handleClear = () => {
-			if (filterText) {
-				setResetPaginationToggle(!resetPaginationToggle);
-				setFilterText('');
-			}
-		};
-
-		return (
-			<FilterComponent onFilter={e => setFilterText(e.target.value)} onClear={handleClear} filterText={filterText} />
-		);
-	}, [filterText, resetPaginationToggle]);
+  const handleClear = () => {
+    if (filterText) {
+      setResetPaginationToggle(!resetPaginationToggle);
+      setFilterText('');
+    }
+  };
 
   const { data: prestamos, isLoading: isLoadingPrestamos } = useQuery({ queryKey: ["prestamo"], queryFn: fetchPrestamos });
 
@@ -54,84 +54,115 @@ export default function PrestamosPage() {
 
   const { data: clientes, isLoading: isLoadingClientes } = useQuery({ queryKey: ["cliente"], queryFn: fetchClientes })
 
-  if (isLoadingPrestamos || isLoadingTipoPrestamos || isLoadingClientes) 
+  if (isLoadingPrestamos || isLoadingTipoPrestamos || isLoadingClientes)
     return (
-      <div className="flex items-center justify-center h-screen">
-          <p className="text-lg font-medium">Cargando...</p>
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <p className="text-base font-medium text-gray-500">Cargando...</p>
       </div>
     );
 
-  
+
+
+  const prestamoTableStyles = {
+    ...dataTableCustomStyles,
+    headCells: {
+      style: {
+        ...dataTableCustomStyles.headCells?.style,
+        paddingLeft: "12px",
+        paddingRight: "12px",
+      },
+    },
+    cells: {
+      style: {
+        ...dataTableCustomStyles.cells?.style,
+        paddingLeft: "12px",
+        paddingRight: "12px",
+      },
+    },
+  };
 
   const columns = [
-    { name: 'ID', selector: (row: Prestamo) => row.id, width: "80px", id: "id" },
-    { name: 'Cliente', selector: (row: Prestamo) => {
-        const cliente = clientes?.find( (c: Cliente) => c.id === row.id_cliente);
+    { name: 'ID', selector: (row: Prestamo) => row.id, width: "58px", id: "id" },
+    {
+      name: 'Cliente', selector: (row: Prestamo) => {
+        const cliente = clientes?.find((c: Cliente) => c.id === row.id_cliente);
         return cliente?.nombre_completo;
-      }, 
-      sortable: true, grow: 3
-    },
-    { name: 'Tipo de Préstamo', selector: (row: Prestamo) => {
-        const tipoPrestamo = tipoprestamos?.find( (tipo: TipoPrestamo) => tipo.id === row.id_tipo_prestamo);
-        return tipoPrestamo?.nombre;
-      }, 
+      },
+      sortable: true,
+      minWidth: "165px",
       grow: 2,
-      sortable: true 
+      wrap: true,
     },
-    { name: 'Monto', selector: (row: Prestamo) => row.monto, // Keep this as a number for sorting
+    {
+      name: 'Tipo de Préstamo', selector: (row: Prestamo) => {
+        const tipoPrestamo = tipoprestamos?.find((tipo: TipoPrestamo) => tipo.id === row.id_tipo_prestamo);
+        return tipoPrestamo?.nombre;
+      },
+      minWidth: "170px",
       sortable: true,
-      format: (row: Prestamo) => 
+    },
+    {
+      name: 'Monto', selector: (row: Prestamo) => row.monto,
+      sortable: true,
+      minWidth: "130px",
+      format: (row: Prestamo) =>
         new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.monto)),
-      sortFunction: (a: Prestamo, b: Prestamo) => parseFloat(a.monto) - parseFloat(b.monto) // Ensure numeric sorting
+      sortFunction: (a: Prestamo, b: Prestamo) => parseFloat(a.monto) - parseFloat(b.monto),
     },
-    { name: 'Tasa de Interés', selector: (row: Prestamo) => Math.round(parseFloat(row.tasa_interes) * 100) + "%", wrap: true, grow: 2 },
-    { name: 'Periodicidad', selector: (row: Prestamo) => row.periodicidad, wrap: true},
-    { name: 'Plazo', selector: (row: Prestamo) => row.plazo },
-    { name: 'Saldo', selector: (row: Prestamo) => row.saldo, // Keep this as a number for sorting
+    {
+      name: 'Tasa de Interés',
+      selector: (row: Prestamo) => Math.round(parseFloat(row.tasa_interes) * 100) + "%",
+      minWidth: "135px",
+      width: "135px",
+    },
+    {
+      name: 'Periodicidad',
+      selector: (row: Prestamo) => row.periodicidad,
+      minWidth: "120px",
+      width: "120px",
+    },
+    {
+      name: 'Plazo',
+      selector: (row: Prestamo) => row.plazo,
+      minWidth: "72px",
+      width: "72px",
+    },
+    {
+      name: 'Saldo', selector: (row: Prestamo) => row.saldo,
       sortable: true,
-      format: (row: Prestamo) => 
+      minWidth: "130px",
+      format: (row: Prestamo) =>
         new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.saldo)),
-      sortFunction: (a: Prestamo, b: Prestamo) => parseFloat(a.saldo) - parseFloat(b.saldo) // Ensure numeric sorting
+      sortFunction: (a: Prestamo, b: Prestamo) => parseFloat(a.saldo) - parseFloat(b.saldo),
     },
-    // { name: 'Fecha de Inicio', selector: (row: Prestamo) => {
-    //     const fecha = new Date(row.fecha_inicio);
-    //     const formattedDate = formatDate(fecha);
-    //     return formattedDate;
-    //   },
-    //   grow: 1.5
-    // },
-    // { name: 'Fecha de Fin', selector: (row: Prestamo) => {
-    //     if (row.fecha_fin) {
-    //       const fecha = new Date(row.fecha_fin);
-    //       const formattedDate = formatDate(fecha);
-    //       return formattedDate;
-    //     } else {
-    //       return "N/A";
-    //     }
-    //   },
-    //   grow: 1.5
-    // },
-    { name: 'Último Pago', 
+    {
+      name: 'Último Pago',
       cell: (row: Prestamo) => <FechaUltimoPagoCell id={row.id} />,
-      grow: 1.5
+      minWidth: "120px",
+      width: "120px",
     },
     {
       name: '',
+      minWidth: "100px",
+      width: "100px",
       cell: (row: Prestamo) => (
-        <Link href={`/prestamo/${row.id}/editar`} className="text-blue-500 ml-2 hover:bg-gray-200 p-2 rounded-sm">
+        <Link
+          href={`/prestamo/${row.id}/editar`}
+          onClick={(e) => e.stopPropagation()}
+          className="whitespace-nowrap text-blue-600 hover:bg-blue-50 px-2.5 py-1 rounded-md text-sm font-medium transition-colors"
+        >
           Editar
         </Link>
       ),
     },
   ];
 
-	const filteredItems = prestamos.filter((p: Prestamo) => {
+  const filteredItems = (prestamos ?? []).filter((p: Prestamo) => {
     const cliente = clientes?.find((c: Cliente) => c.id === p.id_cliente);
     const clientName = cliente ? cliente.nombre_completo.toLowerCase() : '';
 
     const lowerFilter = filterText.toLowerCase();
-    const matchesTextFilter =
-      clientName.includes(lowerFilter)
+    const matchesTextFilter = clientName.includes(lowerFilter);
 
     const matchesTipoPrestamoFilter =
       tipoPrestamoFilter === 'Todos' ||
@@ -141,41 +172,70 @@ export default function PrestamosPage() {
     return matchesTextFilter && matchesTipoPrestamoFilter;
   });
 
-    return (
-      <div className="mx-20">
-        <h1 className="text-xl font-bold m-8">Préstamos</h1>
-        <Link href="/prestamo/nuevo" className="text-white mx-8 my-10 bg-slate-700 hover:bg-gray-200 hover:text-slate-700 p-[15px] rounded-sm">Registrar Préstamo</Link>
-        
-        <label htmlFor="redimido-filter" className="text-base font-medium text-gray-700">
-          Filtrar por tipo de préstamo:
-        </label>
-        <select
-          id="tipo-prestamo-filter"
-          value={tipoPrestamoFilter}
-          onChange={(e) => setTipoPrestamoFilter(e.target.value as 'Todos' | 'Financiamiento' | 'Reditos')}
-          className="border border-gray-300 rounded-md p-1 text-base ml-4 cursor-pointer"
+  return (
+    <div className="max-w-7xl mx-auto space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <h1 className="text-2xl font-bold text-gray-900">Préstamos</h1>
+        <Link
+          href="/prestamo/nuevo"
+          className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-sm shadow-blue-500/20 hover:shadow-md hover:shadow-blue-500/25 active:scale-98"
         >
-          <option value="Todos">Todos</option>
-          <option value="Financiamiento">Financiamiento</option>
-          <option value="Reditos">Reditos</option>
-        </select>
+          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          </svg>
+          Registrar Préstamo
+        </Link>
+      </div>
+
+      <div className="bg-white border border-gray-200/80 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <label htmlFor="tipo-prestamo-filter" className="text-sm font-medium text-gray-600 whitespace-nowrap">
+              Tipo de préstamo:
+            </label>
+            <select
+              id="tipo-prestamo-filter"
+              value={tipoPrestamoFilter}
+              onChange={(e) => setTipoPrestamoFilter(e.target.value as 'Todos' | 'Financiamiento' | 'Reditos')}
+              className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
+            >
+              <option value="Todos">Todos</option>
+              <option value="Financiamiento">Financiamiento</option>
+              <option value="Reditos">Reditos</option>
+            </select>
+            <span className="hidden md:inline text-sm text-gray-400 ml-2">
+              {filteredItems.length} {filteredItems.length === 1 ? "préstamo" : "préstamos"}
+            </span>
+          </div>
+
+          <FilterComponent
+            onFilter={(e) => setFilterText(e.target.value)}
+            onClear={handleClear}
+            filterText={filterText}
+            placeholder="Filtrar por cliente..."
+          />
+        </div>
+
         <DataTable
-            title=""
-            columns={columns}
-            data={filteredItems}
-            pagination
-            paginationResetDefaultPage={resetPaginationToggle}
-            paginationPerPage={15}
-            subHeader
-            subHeaderComponent={subHeaderComponentMemo}
-            persistTableHead
-            onRowClicked={(row) => window.location.href = `/prestamo/${row.id}`}
-            highlightOnHover
-            pointerOnHover
-            striped
-            defaultSortFieldId="id"
-            defaultSortAsc={true}
+          title=""
+          columns={columns}
+          data={filteredItems}
+          pagination
+          paginationResetDefaultPage={resetPaginationToggle}
+          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+          paginationComponentOptions={paginationComponentOptions}
+          customStyles={prestamoTableStyles}
+          persistTableHead
+          onRowClicked={(row) => (window.location.href = `/prestamo/${row.id}`)}
+          highlightOnHover
+          pointerOnHover
+          striped
+          defaultSortFieldId="id"
+          defaultSortAsc={true}
+          noDataComponent={<div className="py-8 text-sm text-gray-500">No hay préstamos para mostrar.</div>}
         />
       </div>
+    </div>
   );
 }
