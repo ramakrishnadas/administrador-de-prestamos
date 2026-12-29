@@ -8,6 +8,7 @@ import { fetchClientes } from "../lib/helpers";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
+import MobileCardList from "../components/MobileCardList";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -158,24 +159,83 @@ export default function ClientesPage() {
           />
         </div>
 
-        <DataTable
-          title=""
-          columns={columns}
-          data={filteredItems}
-          pagination
-          paginationResetDefaultPage={resetPaginationToggle}
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={clienteTableStyles}
-          persistTableHead
-          onRowClicked={(row) => router.push(`/cliente/${row.id}`)}
-          highlightOnHover
-          pointerOnHover
-          striped
-          defaultSortFieldId="id"
-          defaultSortAsc={true}
-          noDataComponent={<div className="py-8 text-sm text-gray-500">No hay clientes para mostrar.</div>}
+        <div className="hidden md:block">
+          <DataTable
+            title=""
+            columns={columns}
+            data={filteredItems}
+            pagination
+            paginationResetDefaultPage={resetPaginationToggle}
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={clienteTableStyles}
+            persistTableHead
+            onRowClicked={(row) => router.push(`/cliente/${row.id}`)}
+            highlightOnHover
+            pointerOnHover
+            striped
+            defaultSortFieldId="id"
+            defaultSortAsc={true}
+            noDataComponent={<div className="py-8 text-sm text-gray-500">No hay clientes para mostrar.</div>}
+          />
+        </div>
+
+        <MobileCardList
+          items={filteredItems}
+          getKey={(row) => row.id}
+          resetKey={`${filterText}-${resetPaginationToggle}`}
+          emptyMessage="No hay clientes para mostrar."
+          renderCard={(row) => (
+            <div
+              onClick={() => router.push(`/cliente/${row.id}`)}
+              className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs active:scale-[0.99] transition cursor-pointer space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-gray-900 truncate">
+                    {row.nombre_completo}
+                  </p>
+                  <p className="text-xs text-gray-400">Cliente #{row.id}</p>
+                </div>
+                {row.ocupacion && (
+                  <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">
+                    {row.ocupacion}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1 text-xs text-gray-600">
+                <p>
+                  <span className="text-gray-400">Tel:</span>{" "}
+                  <span className="font-medium text-gray-800">
+                    {row.nro_telefono || "—"}
+                  </span>
+                </p>
+                {row.email && (
+                  <p className="truncate">
+                    <span className="text-gray-400">Email:</span> {row.email}
+                  </p>
+                )}
+                {row.direccion && (
+                  <p className="line-clamp-2">
+                    <span className="text-gray-400">Dirección:</span>{" "}
+                    {row.direccion}
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end pt-2 border-t border-gray-100">
+                <Link
+                  href={`/cliente/${row.id}/editar`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-blue-600 hover:bg-blue-50 px-3 py-1 rounded-lg text-xs font-semibold transition-colors"
+                >
+                  Editar
+                </Link>
+              </div>
+            </div>
+          )}
         />
       </div>
     </div>

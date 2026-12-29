@@ -13,6 +13,7 @@ import {
 } from "../lib/helpers";
 import { PagoBeneficiario } from "../lib/defintions";
 import FilterComponent from "../components/FilterComponent";
+import MobileCardList from "../components/MobileCardList";
 import LiquidarBeneficiarioModal from "../components/LiquidarBeneficiarioModal";
 import {
   dataTableCustomStyles,
@@ -481,26 +482,145 @@ export default function LiquidacionesPage() {
           />
         </div>
 
-        <DataTable
-          title=""
-          columns={columns}
-          data={filteredItems}
-          pagination
-          paginationResetDefaultPage={resetPaginationToggle}
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={dataTableCustomStyles}
-          persistTableHead
-          highlightOnHover
-          striped
-          noDataComponent={
-            <div className="py-10 text-sm text-gray-500">
-              {statusTab === "pendiente"
-                ? "No hay liquidaciones pendientes por procesar."
-                : "No hay liquidaciones que coincidan con los filtros actuales."}
-            </div>
+        <div className="hidden md:block">
+          <DataTable
+            title=""
+            columns={columns}
+            data={filteredItems}
+            pagination
+            paginationResetDefaultPage={resetPaginationToggle}
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={dataTableCustomStyles}
+            persistTableHead
+            highlightOnHover
+            striped
+            noDataComponent={
+              <div className="py-10 text-sm text-gray-500">
+                {statusTab === "pendiente"
+                  ? "No hay liquidaciones pendientes por procesar."
+                  : "No hay liquidaciones que coincidan con los filtros actuales."}
+              </div>
+            }
+          />
+        </div>
+
+        <MobileCardList
+          items={filteredItems}
+          getKey={(row) => row.id}
+          resetKey={`${statusTab}-${roleFilter}-${filterText}-${resetPaginationToggle}`}
+          emptyMessage={
+            statusTab === "pendiente"
+              ? "No hay liquidaciones pendientes por procesar."
+              : "No hay liquidaciones que coincidan con los filtros actuales."
           }
+          renderCard={(row) => {
+            const isInv = row.tipo_beneficiario === "inversionista";
+            const href = isInv
+              ? `/inversionista/${row.id_inversionista}`
+              : `/intermediario/${row.id_intermediario}`;
+            const statusBadge =
+              row.estado === "pendiente"
+                ? "bg-amber-50 text-amber-700 border-amber-200"
+                : row.estado === "pagado"
+                ? "bg-green-50 text-green-700 border-green-200"
+                : row.estado === "reinvirtio"
+                ? "bg-blue-50 text-blue-700 border-blue-200"
+                : row.estado === "mixto"
+                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                : "bg-gray-100 text-gray-600 border-gray-200";
+            return (
+              <div className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link
+                      href={href}
+                      className="text-sm font-bold text-gray-900 hover:text-blue-600 block truncate"
+                    >
+                      {row.beneficiario_nombre || "—"}
+                    </Link>
+                    <span
+                      className={`inline-flex items-center px-2 py-0.2 rounded-full text-[11px] font-medium border mt-0.5 ${
+                        isInv
+                          ? "bg-blue-50 text-blue-700 border-blue-100"
+                          : "bg-purple-50 text-purple-700 border-purple-100"
+                      }`}
+                    >
+                      {isInv ? "Inversionista" : "Intermediario"}
+                    </span>
+                  </div>
+                  <span
+                    className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${statusBadge}`}
+                  >
+                    {getEstadoLiquidacionLabel(row.estado)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div>
+                    <span className="text-gray-400 block">Préstamo</span>
+                    <Link
+                      href={`/prestamo/${row.id_prestamo}`}
+                      className="font-semibold text-blue-600 hover:underline"
+                    >
+                      #{row.id_prestamo}
+                      {row.numero_cuota ? ` · Cuota #${row.numero_cuota}` : ""}
+                    </Link>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block">Cliente</span>
+                    <span className="font-medium text-gray-700 truncate block">
+                      {row.cliente_nombre || "—"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block">Capital</span>
+                    <span className="font-semibold text-gray-800">
+                      {formatCurrency(row.monto_capital)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block">
+                      {isInv ? "Ganancia" : "Comisión"}
+                    </span>
+                    <span className="font-semibold text-green-700">
+                      {formatCurrency(row.monto_ganancia)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2.5 border-t border-gray-100">
+                  <div>
+                    <span className="text-[11px] text-gray-400 block">
+                      Total
+                    </span>
+                    <span className="text-base font-bold text-gray-900">
+                      {formatCurrency(row.monto_total)}
+                    </span>
+                  </div>
+                  {row.estado === "pendiente" ? (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedPayout(row)}
+                      className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer shadow-xs"
+                    >
+                      Liquidar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={revertingId === row.id}
+                      onClick={() => handleRevert(row.id)}
+                      className="px-3 py-1.5 text-gray-600 hover:text-red-600 bg-gray-100 hover:bg-red-50 rounded-lg text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {revertingId === row.id ? "..." : "Revertir"}
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          }}
         />
       </div>
 

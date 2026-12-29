@@ -465,7 +465,7 @@ export default function AppShell({ session, user, children }: AppShellProps) {
         className={`flex-1 py-4 ${
           collapsed
             ? "overflow-visible px-2 space-y-3"
-            : "overflow-y-auto px-3 space-y-6"
+            : "overflow-y-auto sidebar-scroll px-3 space-y-5"
         }`}
         aria-label="Navegación principal"
       >
@@ -493,7 +493,7 @@ export default function AppShell({ session, user, children }: AppShellProps) {
                       className={`flex items-center rounded-xl text-sm font-medium transition-all ${
                         collapsed
                           ? "justify-center p-2.5"
-                          : "gap-3 px-3 py-2.5"
+                          : "gap-3 px-3 py-2"
                       } ${
                         active
                           ? "bg-blue-600 text-white shadow-sm shadow-blue-600/30"

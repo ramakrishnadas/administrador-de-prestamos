@@ -37,6 +37,7 @@ import { InversionistaEntryModal } from "./InversionistaEntryModal";
 import IntermediarioForm from "./IntermediarioForm";
 import AvalForm from "./AvalForm";
 import PaymentDaysSelector from "./PaymentDaysSelector";
+import MobileCardList from "./MobileCardList";
 import DataTable from "react-data-table-component";
 import { format } from 'date-fns';
 import {
@@ -1188,17 +1189,73 @@ export default function PrestamoForm({
 
             {/* Schedule Table Card */}
             <div className="bg-white border border-gray-200/80 rounded-xl shadow-sm overflow-hidden">
-              <DataTable
-                columns={columns}
-                data={paymentSchedule}
-                pagination
-                paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-                paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-                paginationComponentOptions={paginationComponentOptions}
-                customStyles={dataTableCustomStyles}
-                persistTableHead
-                highlightOnHover
-                striped
+              <div className="hidden md:block">
+                <DataTable
+                  columns={columns}
+                  data={paymentSchedule}
+                  pagination
+                  paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+                  paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+                  paginationComponentOptions={paginationComponentOptions}
+                  customStyles={dataTableCustomStyles}
+                  persistTableHead
+                  highlightOnHover
+                  striped
+                />
+              </div>
+
+              <MobileCardList
+                items={paymentSchedule}
+                getKey={(row) => row.numero_cuota}
+                resetKey={paymentSchedule.length}
+                emptyMessage="No hay cuotas en el cronograma."
+                renderCard={(row) => {
+                  const [year, month, day] = row.fecha_limite.split("-");
+                  return (
+                    <div className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-gray-900">
+                          Cuota #{row.numero_cuota}
+                        </span>
+                        <span className="text-sm font-bold text-blue-700">
+                          {formatCurrency(row.monto_cuota)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                        <div>
+                          <span className="text-gray-400 block">
+                            Pago Capital
+                          </span>
+                          <span className="font-semibold text-gray-800">
+                            {formatCurrency(row.pago_capital)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-gray-400 block">
+                            Pago Intereses
+                          </span>
+                          <span className="font-semibold text-gray-800">
+                            {formatCurrency(row.pago_interes)}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-gray-400 block">Fecha</span>
+                          <span className="font-medium text-gray-700">
+                            {day}/{month}/{year}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-gray-400 block">
+                            Saldo Restante
+                          </span>
+                          <span className="font-semibold text-gray-800">
+                            {formatCurrency(row.saldo_capital_final)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }}
               />
             </div>
 

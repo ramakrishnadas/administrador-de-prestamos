@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
+import MobileCardList from "../components/MobileCardList";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -249,28 +250,112 @@ export default function PrestamosPage() {
           />
         </div>
 
-        <DataTable
-          title=""
-          columns={columns}
-          data={filteredItems}
-          pagination
-          paginationResetDefaultPage={resetPaginationToggle}
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={prestamoTableStyles}
-          persistTableHead
-          onRowClicked={(row) => router.push(`/prestamo/${row.id}`)}
-          highlightOnHover
-          pointerOnHover
-          striped
-          defaultSortFieldId="id"
-          defaultSortAsc={true}
-          noDataComponent={
-            <div className="py-8 text-sm text-gray-500">
-              No hay préstamos para mostrar.
-            </div>
-          }
+        <div className="hidden md:block">
+          <DataTable
+            title=""
+            columns={columns}
+            data={filteredItems}
+            pagination
+            paginationResetDefaultPage={resetPaginationToggle}
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={prestamoTableStyles}
+            persistTableHead
+            onRowClicked={(row) => router.push(`/prestamo/${row.id}`)}
+            highlightOnHover
+            pointerOnHover
+            striped
+            defaultSortFieldId="id"
+            defaultSortAsc={true}
+            noDataComponent={
+              <div className="py-8 text-sm text-gray-500">
+                No hay préstamos para mostrar.
+              </div>
+            }
+          />
+        </div>
+
+        <MobileCardList
+          items={filteredItems}
+          getKey={(row) => row.id}
+          resetKey={`${filterText}-${tipoPrestamoFilter}-${resetPaginationToggle}`}
+          emptyMessage="No hay préstamos para mostrar."
+          renderCard={(row) => {
+            const isReditos = row.tipo_prestamo_nombre === "Reditos";
+            const tasaPct = parseFloat(
+              (parseFloat(row.tasa_interes) * 100).toFixed(2)
+            );
+            return (
+              <div
+                onClick={() => router.push(`/prestamo/${row.id}`)}
+                className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs active:scale-[0.99] transition cursor-pointer space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-gray-900 truncate">
+                      {row.cliente_nombre || "Sin cliente"}
+                    </p>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Préstamo #{row.id}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                      isReditos
+                        ? "bg-purple-50 text-purple-700 border-purple-200"
+                        : "bg-blue-50 text-blue-700 border-blue-200"
+                    }`}
+                  >
+                    {isReditos ? "Réditos" : row.tipo_prestamo_nombre || "N/A"}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div>
+                    <span className="text-gray-400 block">Monto</span>
+                    <span className="font-semibold text-gray-800">
+                      {formatCurrency(row.monto)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block">Saldo</span>
+                    <span className="font-bold text-gray-900">
+                      {formatCurrency(row.saldo)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block">Periodicidad</span>
+                    <span className="font-medium text-gray-700">
+                      {toTitleCaseWord(row.periodicidad)}
+                      {row.plazo > 0 ? ` · ${row.plazo}` : ""}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block">Último Pago</span>
+                    <span className="font-medium text-gray-700">
+                      {row.ultimo_pago
+                        ? formatDateString(row.ultimo_pago)
+                        : "N/A"}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2.5 border-t border-gray-100 text-xs">
+                  <span className="text-gray-500">
+                    Tasa: <strong className="text-gray-800">{tasaPct}%</strong>
+                  </span>
+                  <Link
+                    href={`/prestamo/${row.id}/editar`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-blue-600 hover:bg-blue-50 px-3 py-1 rounded-lg font-semibold transition-colors"
+                  >
+                    Editar
+                  </Link>
+                </div>
+              </div>
+            );
+          }}
         />
       </div>
     </div>

@@ -7,6 +7,7 @@ import { useSession } from "next-auth/react";
 import { Usuario } from "../lib/defintions";
 import { fetchUsuarios, formatDateString } from "../lib/helpers";
 import FilterComponent from "../components/FilterComponent";
+import MobileCardList from "../components/MobileCardList";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -219,7 +220,7 @@ export default function UsuariosPage() {
     },
     {
       name: "Nombre Completo",
-      minWidth: "200px",
+      minwidth: "200px",
       grow: 2,
       sortable: true,
       selector: (row: Usuario) => row.nombre_completo,
@@ -242,7 +243,7 @@ export default function UsuariosPage() {
     {
       name: "Correo Electrónico",
       selector: (row: Usuario) => row.email,
-      minWidth: "220px",
+      minwidth: "220px",
       grow: 2,
     },
     {
@@ -252,7 +253,7 @@ export default function UsuariosPage() {
     },
     {
       name: "Acciones",
-      minWidth: "165px",
+      minwidth: "165px",
       width: "165px",
       cell: (row: Usuario) => {
         const isCurrent = row.email.trim().toLowerCase() === currentEmail;
@@ -322,11 +323,10 @@ export default function UsuariosPage() {
 
       {banner && (
         <div
-          className={`px-4 py-3 rounded-xl text-sm border ${
-            banner.type === "success"
+          className={`px-4 py-3 rounded-xl text-sm border ${banner.type === "success"
               ? "bg-green-50 border-green-200 text-green-700"
               : "bg-red-50 border-red-200 text-red-700"
-          }`}
+            }`}
         >
           {banner.text}
         </div>
@@ -346,26 +346,83 @@ export default function UsuariosPage() {
           />
         </div>
 
-        <DataTable
-          title=""
-          columns={columns}
-          data={filteredItems}
-          pagination
-          paginationResetDefaultPage={resetPaginationToggle}
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={dataTableCustomStyles}
-          persistTableHead
-          highlightOnHover
-          striped
-          defaultSortFieldId="id"
-          defaultSortAsc={true}
-          noDataComponent={
-            <div className="py-8 text-sm text-gray-500">
-              No hay usuarios para mostrar.
-            </div>
-          }
+        <div className="hidden md:block">
+          <DataTable
+            title=""
+            columns={columns}
+            data={filteredItems}
+            pagination
+            paginationResetDefaultPage={resetPaginationToggle}
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={dataTableCustomStyles}
+            persistTableHead
+            highlightOnHover
+            striped
+            defaultSortFieldId="id"
+            defaultSortAsc={true}
+            noDataComponent={
+              <div className="py-8 text-sm text-gray-500">
+                No hay usuarios para mostrar.
+              </div>
+            }
+          />
+        </div>
+
+        <MobileCardList
+          items={filteredItems}
+          getKey={(row) => row.id}
+          resetKey={`${filterText}-${resetPaginationToggle}`}
+          emptyMessage="No hay usuarios para mostrar."
+          renderCard={(row) => {
+            const isCurrent = row.email.trim().toLowerCase() === currentEmail;
+            return (
+              <div className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-gray-900 truncate">
+                      {row.nombre_completo}
+                    </p>
+                    <p className="text-xs text-gray-500 truncate mt-0.5">
+                      {row.email}
+                    </p>
+                  </div>
+                  {isCurrent && (
+                    <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                      Sesión actual
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-2.5 border-t border-gray-100 text-xs">
+                  <span className="text-gray-400">
+                    Creado: {formatDateString(row.created_at) || "—"}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(row)}
+                      className="text-blue-600 hover:bg-blue-50 px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer"
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isCurrent}
+                      onClick={() => {
+                        setDeleteError(null);
+                        setUserToDelete(row);
+                      }}
+                      className="text-red-600 hover:bg-red-50 px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer disabled:text-gray-300 disabled:hover:bg-transparent disabled:cursor-not-allowed"
+                    >
+                      Eliminar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          }}
         />
       </div>
 
@@ -489,8 +546,8 @@ export default function UsuariosPage() {
                   {saving
                     ? "Guardando..."
                     : editingUser
-                    ? "Guardar Cambios"
-                    : "Crear Usuario"}
+                      ? "Guardar Cambios"
+                      : "Crear Usuario"}
                 </button>
               </div>
             </form>

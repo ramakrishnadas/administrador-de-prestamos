@@ -13,6 +13,7 @@ import {
   getAuditEntidadLabel,
 } from "../lib/helpers";
 import FilterComponent from "../components/FilterComponent";
+import MobileCardList from "../components/MobileCardList";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -352,24 +353,90 @@ export default function ActividadPage() {
           />
         </div>
 
-        <DataTable
-          title=""
-          columns={columns}
-          data={filteredLogs}
-          pagination
-          paginationResetDefaultPage={resetPaginationToggle}
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={dataTableCustomStyles}
-          persistTableHead
-          highlightOnHover
-          striped
-          noDataComponent={
-            <div className="py-10 text-sm text-gray-500">
-              Aún no hay eventos registrados en la bitácora.
-            </div>
-          }
+        <div className="hidden md:block">
+          <DataTable
+            title=""
+            columns={columns}
+            data={filteredLogs}
+            pagination
+            paginationResetDefaultPage={resetPaginationToggle}
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={dataTableCustomStyles}
+            persistTableHead
+            highlightOnHover
+            striped
+            noDataComponent={
+              <div className="py-10 text-sm text-gray-500">
+                Aún no hay eventos registrados en la bitácora.
+              </div>
+            }
+          />
+        </div>
+
+        <MobileCardList
+          items={filteredLogs}
+          getKey={(row) => row.id}
+          resetKey={`${selectedUserId}-${selectedEntidad}-${selectedAccion}-${filterText}-${resetPaginationToggle}`}
+          emptyMessage="Aún no hay eventos registrados en la bitácora."
+          renderCard={(row) => {
+            const href = getEntityHref(row);
+            return (
+              <div className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getActionBadgeStyle(
+                        row.accion
+                      )}`}
+                    >
+                      {getAuditAccionLabel(row.accion)}
+                    </span>
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium bg-slate-100 text-slate-700">
+                      {getAuditEntidadLabel(row.entidad)}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-gray-400 whitespace-nowrap">
+                    {formatDateTimeString(row.created_at)}
+                  </span>
+                </div>
+
+                <div className="text-sm text-gray-800 leading-snug">
+                  {href ? (
+                    <Link
+                      href={href}
+                      className="font-medium text-gray-900 hover:text-blue-600 hover:underline"
+                    >
+                      {row.descripcion}
+                    </Link>
+                  ) : (
+                    <p className="font-medium text-gray-900">
+                      {row.descripcion}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-gray-100 text-xs">
+                  <span className="text-gray-500 truncate">
+                    Por:{" "}
+                    <strong className="text-gray-700">
+                      {row.usuario_nombre}
+                    </strong>
+                  </span>
+                  {row.detalles && (
+                    <button
+                      type="button"
+                      onClick={() => setDetailEntry(row)}
+                      className="shrink-0 text-blue-600 hover:bg-blue-50 px-2.5 py-1 rounded-lg font-semibold transition-colors cursor-pointer"
+                    >
+                      Detalles
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          }}
         />
       </div>
 

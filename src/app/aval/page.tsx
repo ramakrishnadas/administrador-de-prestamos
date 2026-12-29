@@ -7,6 +7,7 @@ import React from "react";
 import { fetchAvales } from "../lib/helpers";
 import Link from "next/link";
 import FilterComponent from "../components/FilterComponent";
+import MobileCardList from "../components/MobileCardList";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -126,9 +127,32 @@ const ExpandedComponent: React.FC<ExpanderComponentProps<Aval>> = ({ data }) => 
 };
 
 export default function AvalesPage() {
+  const queryClient = useQueryClient();
   const [filterText, setFilterText] = React.useState('');
   const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
   const [currentRow, setCurrentRow] = React.useState<Aval | null>(null);
+  const [avalToDelete, setAvalToDelete] = React.useState<Aval | null>(null);
+  const [mobileDeleting, setMobileDeleting] = React.useState(false);
+  const [mobileDeleteError, setMobileDeleteError] = React.useState<string | null>(null);
+
+  async function deleteAvalFromMobile() {
+    if (!avalToDelete || mobileDeleting) return;
+    setMobileDeleting(true);
+    setMobileDeleteError(null);
+    try {
+      const res = await fetch(`/api/aval/${avalToDelete.id}`, { method: "DELETE" });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Error al eliminar aval");
+      setAvalToDelete(null);
+      await queryClient.invalidateQueries({ queryKey: ["aval"] });
+    } catch (error) {
+      setMobileDeleteError(
+        error instanceof Error ? error.message : "Error al eliminar aval"
+      );
+    } finally {
+      setMobileDeleting(false);
+    }
+  }
 
   const handleClear = () => {
     if (filterText) {
@@ -204,30 +228,149 @@ export default function AvalesPage() {
           />
         </div>
 
-        <DataTable
-          title=""
-          columns={columns}
-          data={filteredItems}
-          pagination
-          paginationResetDefaultPage={resetPaginationToggle}
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={dataTableCustomStyles}
-          persistTableHead
-          highlightOnHover
-          pointerOnHover
-          striped
-          expandableRows
-          expandableRowExpanded={(row) => row.id === currentRow?.id}
-          expandableRowsComponent={ExpandedComponent}
-          onRowExpandToggled={(expanded, row) => setCurrentRow(expanded ? row : null)}
-          expandOnRowClicked
-          defaultSortFieldId="id"
-          defaultSortAsc={true}
-          noDataComponent={<div className="py-8 text-sm text-gray-500">No hay avales para mostrar.</div>}
+        <div className="hidden md:block">
+          <DataTable
+            title=""
+            columns={columns}
+            data={filteredItems}
+            pagination
+            paginationResetDefaultPage={resetPaginationToggle}
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={dataTableCustomStyles}
+            persistTableHead
+            highlightOnHover
+            pointerOnHover
+            striped
+            expandableRows
+            expandableRowExpanded={(row) => row.id === currentRow?.id}
+            expandableRowsComponent={ExpandedComponent}
+            onRowExpandToggled={(expanded, row) => setCurrentRow(expanded ? row : null)}
+            expandOnRowClicked
+            defaultSortFieldId="id"
+            defaultSortAsc={true}
+            noDataComponent={<div className="py-8 text-sm text-gray-500">No hay avales para mostrar.</div>}
+          />
+        </div>
+
+        <MobileCardList
+          items={filteredItems}
+          getKey={(row) => row.id}
+          resetKey={`${filterText}-${resetPaginationToggle}`}
+          emptyMessage="No hay avales para mostrar."
+          renderCard={(row) => (
+            <div className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs space-y-2.5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-gray-900 truncate">
+                    {row.nombre_completo}
+                  </p>
+                  <p className="text-xs text-gray-400">Aval #{row.id}</p>
+                </div>
+                {row.ocupacion && (
+                  <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-700">
+                    {row.ocupacion}
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-1 text-xs text-gray-600">
+                <p>
+                  <span className="text-gray-400">Tel:</span>{" "}
+                  <span className="font-medium text-gray-800">
+                    {row.nro_telefono || "—"}
+                  </span>
+                </p>
+                {row.domicilio && (
+                  <p>
+                    <span className="text-gray-400">Domicilio:</span>{" "}
+                    {row.domicilio}
+                  </p>
+                )}
+                {row.domicilio_laboral && (
+                  <p>
+                    <span className="text-gray-400">Dom. Laboral:</span>{" "}
+                    {row.domicilio_laboral}
+                  </p>
+                )}
+                {row.link_comprobante && (
+                  <p className="truncate">
+                    <span className="text-gray-400">Comprobante:</span>{" "}
+                    <a
+                      href={row.link_comprobante}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-blue-600 underline"
+                    >
+                      Ver enlace
+                    </a>
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2.5 border-t border-gray-100">
+                <Link
+                  href={`/aval/${row.id}/editar`}
+                  className="px-3 py-1.5 text-xs font-semibold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg border border-blue-100 transition-colors"
+                >
+                  Editar
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDeleteError(null);
+                    setAvalToDelete(row);
+                  }}
+                  className="px-3 py-1.5 text-xs font-semibold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg border border-red-100 transition-colors cursor-pointer"
+                >
+                  Eliminar
+                </button>
+              </div>
+            </div>
+          )}
         />
       </div>
+
+      {avalToDelete && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-md p-4">
+          <div className="bg-white border border-gray-200/80 p-6 rounded-2xl shadow-xl w-full max-w-md">
+            <h3 className="text-lg font-bold text-gray-900 mb-2">
+              Eliminar Aval
+            </h3>
+            <p className="text-sm text-gray-600 mb-4">
+              ¿Estás seguro de que deseas eliminar a{" "}
+              <span className="font-semibold text-gray-900">
+                {avalToDelete.nombre_completo}
+              </span>
+              ? Esta acción no se puede deshacer.
+            </p>
+            {mobileDeleteError && (
+              <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-xs mb-4">
+                {mobileDeleteError}
+              </div>
+            )}
+            <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+              <button
+                type="button"
+                disabled={mobileDeleting}
+                onClick={() => setAvalToDelete(null)}
+                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={mobileDeleting}
+                onClick={deleteAvalFromMobile}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors shadow-sm cursor-pointer disabled:bg-gray-300"
+              >
+                {mobileDeleting ? "Eliminando..." : "Sí, eliminar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -16,6 +16,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import DataTable from "react-data-table-component";
 import { CronogramaPagos, Pago } from "@/app/lib/defintions";
 import PaymentModal from "@/app/components/PaymentModal";
+import MobileCardList from "@/app/components/MobileCardList";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -825,18 +826,143 @@ export default function PrestamoViewPage() {
               </div>
             </div>
 
-            <DataTable
-              columns={columns}
-              data={cronogramaPagos}
-              pagination
-              paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-              paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-              paginationComponentOptions={paginationComponentOptions}
-              customStyles={scheduleTableStyles}
-              persistTableHead
-              striped
-              responsive
-              conditionalRowStyles={conditionalRowStyles}
+            <div className="hidden md:block">
+              <DataTable
+                columns={columns}
+                data={cronogramaPagos}
+                pagination
+                paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+                paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+                paginationComponentOptions={paginationComponentOptions}
+                customStyles={scheduleTableStyles}
+                persistTableHead
+                striped
+                responsive
+                conditionalRowStyles={conditionalRowStyles}
+              />
+            </div>
+
+            <MobileCardList
+              items={cronogramaPagos}
+              getKey={(row) => row.id}
+              emptyMessage="No hay cuotas en el cronograma."
+              renderCard={(row) => {
+                const pago = row.id_pago ? pagosById.get(row.id_pago) : undefined;
+                const delayDays = getPaymentDelayDays(row);
+                const isPaid = row.estado === "pagado";
+                const isCancelled = row.estado === "cancelado";
+
+                const cardAccent =
+                  isPaid && delayDays !== null
+                    ? delayDays > 5
+                      ? "bg-red-50/50 border-red-200 border-l-4 border-l-red-500"
+                      : delayDays >= 1
+                      ? "bg-amber-50/60 border-amber-200 border-l-4 border-l-amber-400"
+                      : "bg-emerald-50/50 border-emerald-200 border-l-4 border-l-emerald-500"
+                    : isCancelled
+                    ? "bg-gray-50 border-gray-200 opacity-75"
+                    : "bg-white border-gray-200/80";
+
+                const badgeStyle =
+                  isPaid && delayDays !== null
+                    ? delayDays > 5
+                      ? "bg-red-100 text-red-800 border-red-200"
+                      : delayDays >= 1
+                      ? "bg-amber-100 text-amber-800 border-amber-200"
+                      : "bg-emerald-100 text-emerald-800 border-emerald-200"
+                    : isCancelled
+                    ? "bg-gray-100 text-gray-600 border-gray-200"
+                    : "bg-slate-100 text-slate-700 border-slate-200";
+
+                const badgeLabel = isPaid
+                  ? delayDays === null || delayDays < 1
+                    ? "Pagado · A tiempo"
+                    : `Pagado · ${delayDays}d retraso`
+                  : isCancelled
+                  ? "Cancelado"
+                  : "Pendiente";
+
+                return (
+                  <div
+                    className={`rounded-2xl border p-4 shadow-xs space-y-3 ${cardAccent}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-gray-900">
+                          Cuota #{row.numero_cuota}
+                        </span>
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badgeStyle}`}
+                        >
+                          {badgeLabel}
+                        </span>
+                      </div>
+                      <span className="text-sm font-bold text-gray-900 whitespace-nowrap">
+                        {formatCurrency(row.monto_cuota)}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                      <div>
+                        <span className="text-gray-500 block">Capital</span>
+                        <span className="font-semibold text-gray-900">
+                          {formatCurrency(row.pago_capital)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-gray-500 block">Interés</span>
+                        <span className="font-semibold text-gray-900">
+                          {formatCurrency(row.pago_interes)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-gray-500 block">Fecha Límite</span>
+                        <span className="font-medium text-gray-800">
+                          {formatDateString(row.fecha_limite)}
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-gray-500 block">
+                          {pago?.fecha ? "Fecha Pago" : "Saldo Restante"}
+                        </span>
+                        <span className="font-medium text-gray-800">
+                          {pago?.fecha
+                            ? formatDateString(pago.fecha)
+                            : formatCurrency(row.saldo_capital_final)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2.5 border-t border-black/5">
+                      {isPaid ? (
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="text-gray-600">
+                            Saldo:{" "}
+                            <strong className="text-gray-900">
+                              {formatCurrency(row.saldo_capital_final)}
+                            </strong>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setShowDeletePaymentModal([true, row])}
+                            className="bg-red-50 hover:bg-red-100 text-red-600 hover:text-red-700 font-semibold py-1.5 px-3 rounded-lg text-xs cursor-pointer border border-red-200 transition"
+                          >
+                            Eliminar Pago
+                          </button>
+                        </div>
+                      ) : !isCancelled ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowPaymentModal([true, row])}
+                          className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl text-xs cursor-pointer transition shadow-xs"
+                        >
+                          Registrar Pago
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              }}
             />
           </div>
         )}

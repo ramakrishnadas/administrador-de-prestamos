@@ -8,6 +8,7 @@ import { fetchInversionistas, formatCurrency } from "../lib/helpers";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
+import MobileCardList from "../components/MobileCardList";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -192,28 +193,94 @@ export default function InversionistasPage() {
           />
         </div>
 
-        <DataTable
-          title=""
-          columns={columns}
-          data={filteredItems}
-          pagination
-          paginationResetDefaultPage={resetPaginationToggle}
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={dataTableCustomStyles}
-          persistTableHead
-          onRowClicked={(row) => router.push(`/inversionista/${row.id}`)}
-          highlightOnHover
-          pointerOnHover
-          striped
-          defaultSortFieldId="id"
-          defaultSortAsc={true}
-          noDataComponent={
-            <div className="py-8 text-sm text-gray-500">
-              No hay inversionistas para mostrar.
-            </div>
-          }
+        <div className="hidden md:block">
+          <DataTable
+            title=""
+            columns={columns}
+            data={filteredItems}
+            pagination
+            paginationResetDefaultPage={resetPaginationToggle}
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={dataTableCustomStyles}
+            persistTableHead
+            onRowClicked={(row) => router.push(`/inversionista/${row.id}`)}
+            highlightOnHover
+            pointerOnHover
+            striped
+            defaultSortFieldId="id"
+            defaultSortAsc={true}
+            noDataComponent={
+              <div className="py-8 text-sm text-gray-500">
+                No hay inversionistas para mostrar.
+              </div>
+            }
+          />
+        </div>
+
+        <MobileCardList
+          items={filteredItems}
+          getKey={(row) => row.id}
+          resetKey={`${filterText}-${resetPaginationToggle}`}
+          emptyMessage="No hay inversionistas para mostrar."
+          renderCard={(row) => {
+            const porLiquidar =
+              parseFloat(row.pendiente_por_liquidar ?? "0") || 0;
+            return (
+              <div
+                onClick={() => router.push(`/inversionista/${row.id}`)}
+                className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs active:scale-[0.99] transition cursor-pointer space-y-3"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-gray-900 truncate">
+                      {row.nombre_completo}
+                    </p>
+                    <p className="text-xs text-gray-400">
+                      Inversionista #{row.id}
+                    </p>
+                  </div>
+                  {porLiquidar > 0 && (
+                    <span className="shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                      Por liq: {formatCurrency(porLiquidar)}
+                    </span>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                  <div>
+                    <span className="text-gray-400 block">Saldo Disponible</span>
+                    <span className="font-bold text-green-700">
+                      {formatCurrency(row.saldo_disponible ?? row.saldo)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block">Capital Invertido</span>
+                    <span className="font-semibold text-blue-700">
+                      {formatCurrency(row.capital_invertido ?? 0)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2.5 border-t border-gray-100 text-xs">
+                  <span className="text-gray-500">
+                    Balance Total:{" "}
+                    <strong className="text-gray-900">
+                      {formatCurrency(row.balance_total ?? row.saldo)}
+                    </strong>
+                  </span>
+                  <Link
+                    href={`/inversionista/${row.id}/editar`}
+                    onClick={(e) => e.stopPropagation()}
+                    className="text-blue-600 hover:bg-blue-50 px-3 py-1 rounded-lg font-semibold transition-colors"
+                  >
+                    Editar
+                  </Link>
+                </div>
+              </div>
+            );
+          }}
         />
       </div>
     </div>

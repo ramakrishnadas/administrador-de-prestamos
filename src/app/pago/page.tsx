@@ -8,6 +8,7 @@ import { fetchPagos, formatCurrency, toTitleCaseWord, formatDateString } from ".
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
+import MobileCardList from "../components/MobileCardList";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -118,24 +119,75 @@ export default function PagosPage() {
           />
         </div>
 
-        <DataTable
-          title=""
-          columns={columns}
-          data={filteredItems}
-          pagination
-          paginationResetDefaultPage={resetPaginationToggle}
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={dataTableCustomStyles}
-          persistTableHead
-          onRowClicked={(row) => router.push(`/prestamo/${row.id_prestamo}`)}
-          highlightOnHover
-          pointerOnHover
-          striped
-          defaultSortFieldId="fecha"
-          defaultSortAsc={false}
-          noDataComponent={<div className="py-8 text-sm text-gray-500">No hay pagos para mostrar.</div>}
+        <div className="hidden md:block">
+          <DataTable
+            title=""
+            columns={columns}
+            data={filteredItems}
+            pagination
+            paginationResetDefaultPage={resetPaginationToggle}
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={dataTableCustomStyles}
+            persistTableHead
+            onRowClicked={(row) => router.push(`/prestamo/${row.id_prestamo}`)}
+            highlightOnHover
+            pointerOnHover
+            striped
+            defaultSortFieldId="fecha"
+            defaultSortAsc={false}
+            noDataComponent={<div className="py-8 text-sm text-gray-500">No hay pagos para mostrar.</div>}
+          />
+        </div>
+
+        <MobileCardList
+          items={filteredItems}
+          getKey={(row) => row.id}
+          resetKey={`${filterText}-${resetPaginationToggle}`}
+          emptyMessage="No hay pagos para mostrar."
+          renderCard={(row) => (
+            <div
+              onClick={() => router.push(`/prestamo/${row.id_prestamo}`)}
+              className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs active:scale-[0.99] transition cursor-pointer space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-bold text-blue-700">
+                  Préstamo #{row.id_prestamo}
+                </span>
+                <span className="text-sm font-bold text-gray-900">
+                  {formatCurrency(row.monto_total)}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                <div>
+                  <span className="text-gray-400 block">Capital</span>
+                  <span className="font-semibold text-gray-800">
+                    {formatCurrency(row.monto_capital)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-gray-400 block">Intereses</span>
+                  <span className="font-semibold text-gray-800">
+                    {formatCurrency(row.monto_interes)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-gray-400 block">Método</span>
+                  <span className="font-medium text-gray-700">
+                    {toTitleCaseWord(row.metodo_de_pago)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-gray-400 block">Fecha</span>
+                  <span className="font-medium text-gray-700">
+                    {formatDateString(row.fecha)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
         />
       </div>
     </div>

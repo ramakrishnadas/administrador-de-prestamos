@@ -22,6 +22,7 @@ import MovimientoInversionistaModal, {
   ManualMovimientoTipo,
 } from "@/app/components/MovimientoInversionistaModal";
 import LiquidarBeneficiarioModal from "@/app/components/LiquidarBeneficiarioModal";
+import MobileCardList from "@/app/components/MobileCardList";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -513,22 +514,103 @@ export default function InversionistaViewPage() {
             Ver todas →
           </Link>
         </div>
-        <DataTable
-          columns={liqColumns}
-          data={liquidaciones}
-          pagination
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={dataTableCustomStyles}
-          persistTableHead
-          highlightOnHover
-          striped
-          noDataComponent={
-            <div className="py-8 text-sm text-gray-500">
-              Aún no hay liquidaciones registradas para este inversionista.
-            </div>
-          }
+        <div className="hidden md:block">
+          <DataTable
+            columns={liqColumns}
+            data={liquidaciones}
+            pagination
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={dataTableCustomStyles}
+            persistTableHead
+            highlightOnHover
+            striped
+            noDataComponent={
+              <div className="py-8 text-sm text-gray-500">
+                Aún no hay liquidaciones registradas para este inversionista.
+              </div>
+            }
+          />
+        </div>
+
+        <MobileCardList
+          items={liquidaciones}
+          getKey={(row) => row.id}
+          emptyMessage="Aún no hay liquidaciones registradas para este inversionista."
+          renderCard={(row) => {
+            const badge =
+              row.estado === "pendiente"
+                ? "bg-amber-50 text-amber-700 border-amber-200"
+                : row.estado === "pagado"
+                ? "bg-green-50 text-green-700 border-green-200"
+                : row.estado === "reinvirtio"
+                ? "bg-blue-50 text-blue-700 border-blue-200"
+                : row.estado === "mixto"
+                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                : "bg-gray-100 text-gray-600 border-gray-200";
+            return (
+              <div className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <Link
+                      href={`/prestamo/${row.id_prestamo}`}
+                      className="text-sm font-bold text-blue-600 hover:underline"
+                    >
+                      Préstamo #{row.id_prestamo}
+                      {row.numero_cuota ? ` · Cuota #${row.numero_cuota}` : ""}
+                    </Link>
+                    <p className="text-xs text-gray-500 truncate">
+                      {row.cliente_nombre || "—"}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold border ${badge}`}
+                  >
+                    {getEstadoLiquidacionLabel(row.estado)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div>
+                    <span className="text-gray-400 block">Capital</span>
+                    <span className="font-semibold text-gray-800">
+                      {formatCurrency(row.monto_capital)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-gray-400 block">Ganancia</span>
+                    <span className="font-semibold text-green-700">
+                      {formatCurrency(row.monto_ganancia)}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-gray-100">
+                  <span className="text-sm font-bold text-gray-900">
+                    {formatCurrency(row.monto_total)}
+                  </span>
+                  {row.estado === "pendiente" ? (
+                    <button
+                      type="button"
+                      onClick={() => setPayoutToSettle(row)}
+                      className="px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      Liquidar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => revertPayout(row.id)}
+                      className="px-3 py-1.5 text-gray-600 hover:text-red-600 bg-gray-100 hover:bg-red-50 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      Revertir
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          }}
         />
       </div>
 
@@ -548,22 +630,86 @@ export default function InversionistaViewPage() {
             Total depositado: {formatCurrency(inversionista.total_depositado ?? 0)}
           </span>
         </div>
-        <DataTable
-          columns={movColumns}
-          data={movimientos}
-          pagination
-          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
-          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
-          paginationComponentOptions={paginationComponentOptions}
-          customStyles={dataTableCustomStyles}
-          persistTableHead
-          highlightOnHover
-          striped
-          noDataComponent={
-            <div className="py-8 text-sm text-gray-500">
-              Aún no hay movimientos registrados.
-            </div>
-          }
+        <div className="hidden md:block">
+          <DataTable
+            columns={movColumns}
+            data={movimientos}
+            pagination
+            paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+            paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+            paginationComponentOptions={paginationComponentOptions}
+            customStyles={dataTableCustomStyles}
+            persistTableHead
+            highlightOnHover
+            striped
+            noDataComponent={
+              <div className="py-8 text-sm text-gray-500">
+                Aún no hay movimientos registrados.
+              </div>
+            }
+          />
+        </div>
+
+        <MobileCardList
+          items={movimientos}
+          getKey={(row) => row.id}
+          emptyMessage="Aún no hay movimientos registrados."
+          renderCard={(row) => {
+            const num = parseFloat(row.monto || "0") || 0;
+            const isOutflow =
+              row.tipo === "retiro" ||
+              row.tipo === "inversion_prestamo" ||
+              (row.tipo === "ajuste" && num < 0);
+            const badgeStyle =
+              row.tipo === "deposito" || row.tipo === "retorno_capital"
+                ? "bg-green-50 text-green-700 border-green-200"
+                : row.tipo === "reinversion_ganancia"
+                ? "bg-blue-50 text-blue-700 border-blue-200"
+                : row.tipo === "inversion_prestamo"
+                ? "bg-indigo-50 text-indigo-700 border-indigo-200"
+                : row.tipo === "retiro"
+                ? "bg-red-50 text-red-700 border-red-200"
+                : "bg-gray-100 text-gray-700 border-gray-200";
+            return (
+              <div className="bg-white border border-gray-200/80 rounded-2xl p-4 shadow-xs space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${badgeStyle}`}
+                  >
+                    {getTipoMovimientoLabel(row.tipo)}
+                  </span>
+                  <span
+                    className={`text-sm font-bold whitespace-nowrap ${
+                      isOutflow ? "text-red-600" : "text-green-700"
+                    }`}
+                  >
+                    {isOutflow ? "-" : "+"}
+                    {formatCurrency(Math.abs(num))}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-xs text-gray-500">
+                  <span>{formatDateString(row.fecha)}</span>
+                  {row.id_prestamo ? (
+                    <Link
+                      href={`/prestamo/${row.id_prestamo}`}
+                      className="text-blue-600 hover:underline font-medium"
+                    >
+                      Préstamo #{row.id_prestamo}
+                    </Link>
+                  ) : (
+                    <span>{row.referencia || row.metodo_de_pago || "—"}</span>
+                  )}
+                </div>
+
+                {row.notas && (
+                  <p className="text-xs text-gray-600 pt-1.5 border-t border-gray-100">
+                    {row.notas}
+                  </p>
+                )}
+              </div>
+            );
+          }}
         />
       </div>
 
