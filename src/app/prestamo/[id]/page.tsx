@@ -18,6 +18,7 @@ import {
   formatDateString,
   formatCurrency,
   formatComisionIntermediario,
+  formatDiasPago,
 } from "@/app/lib/helpers";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import DataTable from "react-data-table-component";
@@ -627,13 +628,19 @@ export default function PrestamoViewPage() {
           </div>
 
           {/* Tipo de Préstamo */}
-          <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-center justify-between">
-            <div>
+          <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-center justify-between gap-3">
+            <div className="min-w-0">
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider block mb-1">
-                Tipo de Préstamo
+                Tipo y Periodicidad
               </span>
-              <span className="text-xl font-bold text-gray-900">
+              <span className="text-xl font-bold text-gray-900 block">
                 {tipoPrestamo === "Reditos" ? "Réditos" : tipoPrestamo || "N/A"}
+              </span>
+              <span className="text-xs text-gray-500 block mt-0.5 truncate">
+                {toTitleCaseWord(prestamo.periodicidad || "")}
+                {prestamo.dias_pago
+                  ? ` · ${formatDiasPago(prestamo.periodicidad, prestamo.dias_pago)}`
+                  : ""}
               </span>
             </div>
             <div className="p-3 bg-sky-50 rounded-xl">

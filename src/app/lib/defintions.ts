@@ -37,6 +37,11 @@ export type Intermediario = {
 
 export type Frequency = "semanal" | "quincenal" | "mensual";
 
+export type PaymentDayRule =
+  | { type: "mensual" }
+  | { type: "quincenal"; days: [number, number]; skipFirst?: boolean }
+  | { type: "semanal"; weekday: number; skipFirst?: boolean };
+
 export type TipoComisionIntermediario =
   | "primera_cuota_interes"
   | "porcentaje_interes"
@@ -56,6 +61,7 @@ export type Prestamo = {
   saldo: string;
   fecha_inicio: string | Date;
   fecha_fin: string | Date | null;
+  dias_pago?: string | null;
   tipo_comision_intermediario?: TipoComisionIntermediario | null;
   valor_comision_intermediario?: string | null;
   ultimo_pago?: string | Date | null;

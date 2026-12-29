@@ -68,3 +68,63 @@ export function parseIntermediarioCommission(
 export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
+
+const VALID_WEEKDAY_KEYS = new Set([
+  "lunes",
+  "martes",
+  "miercoles",
+  "jueves",
+  "viernes",
+  "sabado",
+  "domingo",
+]);
+
+export function parseDiasPagoParam(
+  normalizedPeriodicidad: string,
+  rawDiasPago: unknown
+): string | null {
+  if (
+    rawDiasPago === null ||
+    rawDiasPago === undefined ||
+    String(rawDiasPago).trim() === ""
+  ) {
+    return null;
+  }
+
+  const trimmed = String(rawDiasPago).trim().toLowerCase();
+
+  if (normalizedPeriodicidad === "mensual") {
+    return null;
+  }
+
+  if (normalizedPeriodicidad === "quincenal") {
+    const match = trimmed.match(/^(\d{1,2}),(\d{1,2})$/);
+    if (!match) {
+      throw new HttpError(
+        400,
+        "Formato de días de pago inválido para periodicidad quincenal (use por ejemplo '1,16')"
+      );
+    }
+    const d1 = Number(match[1]);
+    const d2 = Number(match[2]);
+    if (d1 < 1 || d1 > 27 || d2 <= d1 || d2 > 31) {
+      throw new HttpError(
+        400,
+        "Los días de pago quincenal deben ser dos días válidos (el primero entre 1 y 27, el segundo mayor hasta 31)"
+      );
+    }
+    return `${d1},${d2}`;
+  }
+
+  if (normalizedPeriodicidad === "semanal") {
+    if (!VALID_WEEKDAY_KEYS.has(trimmed)) {
+      throw new HttpError(
+        400,
+        "Día de la semana inválido para periodicidad semanal"
+      );
+    }
+    return trimmed;
+  }
+
+  return null;
+}

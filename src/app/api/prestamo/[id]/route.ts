@@ -11,6 +11,7 @@ import {
   requireAuth,
 } from "@/app/lib/server/apiUtils";
 import {
+  parseDiasPagoParam,
   parseIntermediarioCommission,
   round2,
 } from "@/app/lib/server/commissionUtils";
@@ -83,6 +84,7 @@ export async function PUT(
       saldo?: unknown;
       fecha_inicio?: unknown;
       fecha_fin?: unknown;
+      dias_pago?: unknown;
       tipo_comision_intermediario?: unknown;
       valor_comision_intermediario?: unknown;
       inversionistas?: InversionistaPayload[];
@@ -101,6 +103,7 @@ export async function PUT(
       saldo,
       fecha_inicio,
       fecha_fin,
+      dias_pago,
       tipo_comision_intermediario,
       valor_comision_intermediario,
       inversionistas,
@@ -171,6 +174,10 @@ export async function PUT(
       tipo_comision_intermediario,
       valor_comision_intermediario
     );
+    const diasPagoNormalized = parseDiasPagoParam(
+      normalizedPeriodicidad,
+      dias_pago
+    );
 
     const fechaInicio =
       typeof fecha_inicio === "string" && fecha_inicio.trim() !== ""
@@ -206,6 +213,7 @@ export async function PUT(
             saldo = ${saldoNum},
             fecha_inicio = ${fechaInicio},
             fecha_fin = ${fechaFin},
+            dias_pago = ${diasPagoNormalized},
             tipo_comision_intermediario = ${commission.tipo},
             valor_comision_intermediario = ${commission.valor},
             updated_at = now()

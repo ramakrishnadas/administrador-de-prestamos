@@ -12,6 +12,8 @@ import {
   formatDateInput,
   generateAmortizationSchedule,
   generateReditosSchedule,
+  parseDiasPago,
+  serializeDiasPago,
   toTitleCaseWord,
 } from "../lib/helpers";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -25,6 +27,7 @@ import {
   Prestamo,
   Result,
   Frequency,
+  PaymentDayRule,
   PaymentScheduleRow,
 } from "../lib/defintions";
 import { EntityModal } from "./EntityModal";
@@ -32,6 +35,7 @@ import ClienteForm from "./ClienteForm";
 import { InversionistaEntryModal } from "./InversionistaEntryModal";
 import IntermediarioForm from "./IntermediarioForm";
 import AvalForm from "./AvalForm";
+import PaymentDaysSelector from "./PaymentDaysSelector";
 import DataTable from "react-data-table-component";
 import { format } from 'date-fns';
 import {
@@ -78,6 +82,9 @@ export default function PrestamoForm({
   const [showPaymentScheduleModal, setShowPaymentScheduleModal] = useState(false);
   const [showAvalModal, setShowAvalModal] = useState(false);
   const [frequency, setFrequency] = useState<Frequency>("mensual");
+  const [paymentDayRule, setPaymentDayRule] = useState<PaymentDayRule>({
+    type: "mensual",
+  });
   const [result, setResult] = useState<Result | null>(null);
   const [paymentSchedule, setPaymentSchedule] = useState<PaymentScheduleRow[]>([]);
   const [showSubmitButton, setShowSubmitButton] = useState(false);
@@ -141,7 +148,8 @@ export default function PrestamoForm({
         numericRate,
         numericTerm,
         frequency,
-        fechaInicio
+        fechaInicio,
+        paymentDayRule
       );
 
       if (schedule.length === 0) {
@@ -170,7 +178,8 @@ export default function PrestamoForm({
         numericRate,
         numberOfPeriodsToProject,
         frequency,
-        fechaInicio
+        fechaInicio,
+        paymentDayRule
       );
 
       if (schedule.length === 0) {
@@ -198,7 +207,7 @@ export default function PrestamoForm({
 
   useEffect(() => {
     setShowSubmitButton((prev) => (prev ? false : prev));
-  }, [formData]);
+  }, [formData, paymentDayRule]);
 
   useEffect(() => {
     if (id && !investorsTouchedRef.current) return;
@@ -252,8 +261,17 @@ export default function PrestamoForm({
           ? ""
           : String(parseFloat((rateDecimal * 100).toFixed(4)));
 
-        setFrequency(
-          plazoOptions.includes(normalizedFreq) ? normalizedFreq : "mensual"
+        const resolvedFreq: Frequency = plazoOptions.includes(normalizedFreq)
+          ? normalizedFreq
+          : "mensual";
+        setFrequency(resolvedFreq);
+        const startParts = formattedDateInicio.split("-").map(Number);
+        const startLocalDate =
+          startParts.length === 3
+            ? new Date(startParts[0], startParts[1] - 1, startParts[2], 12, 0, 0)
+            : undefined;
+        setPaymentDayRule(
+          parseDiasPago(resolvedFreq, data.dias_pago, startLocalDate)
         );
         setMontoInvertido(parseFloat(String(data.monto ?? "0")) || 0);
 
@@ -334,6 +352,7 @@ export default function PrestamoForm({
 
       if (isReditos) {
         setFrequency("mensual");
+        setPaymentDayRule({ type: "mensual" });
       }
 
       setFormData((prev) => ({
@@ -378,7 +397,14 @@ export default function PrestamoForm({
     } else if (name === "periodicidad") {
       setFormData((prev) => ({ ...prev, periodicidad: value }));
       if (value) {
-        setFrequency(value.toLowerCase() as Frequency);
+        const nextFreq = value.toLowerCase() as Frequency;
+        setFrequency(nextFreq);
+        const parts = formData.fecha_inicio.split("-").map(Number);
+        const startLocal =
+          parts.length === 3
+            ? new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0)
+            : new Date();
+        setPaymentDayRule(parseDiasPago(nextFreq, null, startLocal));
       }
     } else if (name === "plazo") {
       const parsed = value === "" ? 0 : parseInt(value, 10);
@@ -449,6 +475,7 @@ export default function PrestamoForm({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             ...formData,
+            dias_pago: serializeDiasPago(paymentDayRule),
             inversionistas:
               !id || investorsTouchedRef.current
                 ? inversionistasPayload
@@ -942,6 +969,17 @@ export default function PrestamoForm({
                 ))}
               </select>
             </div>
+
+            {/* Días de pago (dinámico según periodicidad) */}
+            {formData.periodicidad && (
+              <PaymentDaysSelector
+                frequency={frequency}
+                fechaInicio={formData.fecha_inicio}
+                rule={paymentDayRule}
+                onChange={setPaymentDayRule}
+                disabled={tipoPrestamoNombre === "Reditos"}
+              />
+            )}
 
             {/* Plazo */}
             <div>

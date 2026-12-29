@@ -9,6 +9,7 @@ import {
   requireAuth,
 } from "@/app/lib/server/apiUtils";
 import {
+  parseDiasPagoParam,
   parseIntermediarioCommission,
   round2,
 } from "@/app/lib/server/commissionUtils";
@@ -75,6 +76,7 @@ export async function POST(request: Request) {
       saldo?: unknown;
       fecha_inicio?: unknown;
       fecha_fin?: unknown;
+      dias_pago?: unknown;
       tipo_comision_intermediario?: unknown;
       valor_comision_intermediario?: unknown;
       inversionistas?: InversionistaPayload[];
@@ -94,6 +96,7 @@ export async function POST(request: Request) {
       saldo,
       fecha_inicio,
       fecha_fin,
+      dias_pago,
       tipo_comision_intermediario,
       valor_comision_intermediario,
       inversionistas,
@@ -164,6 +167,10 @@ export async function POST(request: Request) {
       intermediarioRes.value,
       tipo_comision_intermediario,
       valor_comision_intermediario
+    );
+    const diasPagoNormalized = parseDiasPagoParam(
+      normalizedPeriodicidad,
+      dias_pago
     );
 
     const fechaInicio =
@@ -252,13 +259,13 @@ export async function POST(request: Request) {
         INSERT INTO prestamo (
           id_cliente, id_tipo_prestamo, id_intermediario, id_aval,
           monto, tasa_interes, periodicidad, plazo, saldo, fecha_inicio, fecha_fin,
-          tipo_comision_intermediario, valor_comision_intermediario
+          dias_pago, tipo_comision_intermediario, valor_comision_intermediario
         )
         VALUES (
           ${clienteId}, ${tipoPrestamoId}, ${intermediarioRes.value}, ${avalRes.value},
           ${montoNum}, ${tasaPercent / 100}, ${periodicidadTitleCase}, ${plazoNum},
           ${saldoNum}, ${fechaInicio}, ${fechaFin},
-          ${commission.tipo}, ${commission.valor}
+          ${diasPagoNormalized}, ${commission.tipo}, ${commission.valor}
         )
         RETURNING *;
       `;

@@ -409,10 +409,11 @@ export const samplePrestamos = [
     monto: 5000.0,
     tasa_interes: 0.24, // 24% anual (1% quincenal)
     periodicidad: "Quincenal",
+    dias_pago: "1,16",
     plazo: 4,
     saldo: 5000.0,
     fecha_inicio: "2026-12-01",
-    fecha_fin: "2027-01-30",
+    fecha_fin: "2027-02-01",
     inversionistas: [
       {
         inversionista_email: "ana.gomez@example.com",
@@ -436,7 +437,7 @@ export const samplePrestamos = [
       },
       {
         numero_cuota: 2,
-        fecha_limite: "2026-12-31",
+        fecha_limite: "2027-01-01",
         saldo_capital_inicial: 3768.59,
         pago_capital: 1243.72,
         pago_interes: 37.69,
@@ -446,7 +447,7 @@ export const samplePrestamos = [
       },
       {
         numero_cuota: 3,
-        fecha_limite: "2027-01-15",
+        fecha_limite: "2027-01-16",
         saldo_capital_inicial: 2524.87,
         pago_capital: 1256.16,
         pago_interes: 25.25,
@@ -456,7 +457,7 @@ export const samplePrestamos = [
       },
       {
         numero_cuota: 4,
-        fecha_limite: "2027-01-30",
+        fecha_limite: "2027-02-01",
         saldo_capital_inicial: 1268.71,
         pago_capital: 1268.71,
         pago_interes: 12.69,

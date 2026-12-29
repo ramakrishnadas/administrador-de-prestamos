@@ -220,12 +220,13 @@ async function seedSampleData(client) {
       INSERT INTO prestamo (
         id_cliente, id_tipo_prestamo, id_intermediario, id_aval,
         monto, tasa_interes, periodicidad, plazo, saldo, fecha_inicio, fecha_fin,
-        tipo_comision_intermediario, valor_comision_intermediario
+        dias_pago, tipo_comision_intermediario, valor_comision_intermediario
       )
       VALUES (
         ${idCliente}, ${idTipo}, ${idInter}, ${idAval},
         ${loan.monto}, ${loan.tasa_interes}, ${loan.periodicidad}, ${loan.plazo},
         ${loan.saldo}, ${loan.fecha_inicio}, ${loan.fecha_fin},
+        ${loan.dias_pago ?? null},
         ${loan.tipo_comision_intermediario ?? null},
         ${loan.valor_comision_intermediario ?? null}
       )

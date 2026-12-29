@@ -9,6 +9,7 @@ import {
   MovimientoInversionista,
   Pago,
   PagoBeneficiario,
+  PaymentDayRule,
   PaymentScheduleRow,
   Prestamo,
   PrestamoInversionista,
@@ -324,6 +325,101 @@ function formatDateForDB(date: Date): string {
   return `${year}-${month}-${day}`;
 }
 
+export const WEEKDAY_OPTIONS = [
+  { value: 1, key: "lunes", label: "Lunes" },
+  { value: 2, key: "martes", label: "Martes" },
+  { value: 3, key: "miercoles", label: "Miércoles" },
+  { value: 4, key: "jueves", label: "Jueves" },
+  { value: 5, key: "viernes", label: "Viernes" },
+  { value: 6, key: "sabado", label: "Sábado" },
+  { value: 0, key: "domingo", label: "Domingo" },
+] as const;
+
+export const QUINCENAL_PRESETS: {
+  value: string;
+  label: string;
+  days: [number, number];
+}[] = [
+  { value: "1,16", label: "Días 1 y 16", days: [1, 16] },
+  { value: "5,20", label: "Días 5 y 20", days: [5, 20] },
+  { value: "10,25", label: "Días 10 y 25", days: [10, 25] },
+  { value: "15,31", label: "Día 15 y último día del mes", days: [15, 31] },
+];
+
+export function serializeDiasPago(rule?: PaymentDayRule | null): string | null {
+  if (!rule || rule.type === "mensual") return null;
+  if (rule.type === "quincenal") {
+    const [d1, d2] = [...rule.days].sort((a, b) => a - b);
+    return `${d1},${d2}`;
+  }
+  const found = WEEKDAY_OPTIONS.find((w) => w.value === rule.weekday);
+  return found ? found.key : null;
+}
+
+export function parseDiasPago(
+  frequency: Frequency | string,
+  raw: string | null | undefined,
+  fallbackStartDate?: Date
+): PaymentDayRule {
+  const normalizedFreq = String(frequency || "mensual").toLowerCase() as Frequency;
+  const trimmed = String(raw ?? "").trim().toLowerCase();
+
+  if (normalizedFreq === "quincenal") {
+    const match = trimmed.match(/^(\d{1,2}),(\d{1,2})$/);
+    if (match) {
+      const a = Number(match[1]);
+      const b = Number(match[2]);
+      if (a >= 1 && a <= 27 && b > a && b <= 31) {
+        return { type: "quincenal", days: [a, b], skipFirst: false };
+      }
+    }
+    return { type: "quincenal", days: [1, 16], skipFirst: false };
+  }
+
+  if (normalizedFreq === "semanal") {
+    const found = WEEKDAY_OPTIONS.find((w) => w.key === trimmed);
+    if (found) {
+      return { type: "semanal", weekday: found.value, skipFirst: false };
+    }
+    const defaultWeekday = fallbackStartDate ? fallbackStartDate.getDay() : 1;
+    return { type: "semanal", weekday: defaultWeekday, skipFirst: false };
+  }
+
+  return { type: "mensual" };
+}
+
+export function formatDiasPago(
+  periodicidad?: string | null,
+  diasPago?: string | null
+): string {
+  const freq = String(periodicidad ?? "").trim().toLowerCase();
+  const raw = String(diasPago ?? "").trim().toLowerCase();
+
+  if (freq === "mensual") {
+    return "Automático (día de fecha de inicio)";
+  }
+
+  if (freq === "quincenal") {
+    if (!raw) return "Sin regla fija";
+    const match = raw.match(/^(\d{1,2}),(\d{1,2})$/);
+    if (match) {
+      const d1 = Number(match[1]);
+      const d2 = Number(match[2]);
+      if (d2 >= 31) return `Día ${d1} y último día del mes`;
+      return `Días ${d1} y ${d2} de cada mes`;
+    }
+    return raw;
+  }
+
+  if (freq === "semanal") {
+    if (!raw) return "Automático (según fecha de inicio)";
+    const found = WEEKDAY_OPTIONS.find((w) => w.key === raw);
+    return found ? `Todos los ${found.label.toLowerCase()}` : raw;
+  }
+
+  return "Automático";
+}
+
 function addRecurringPeriod(
   startYear: number,
   startMonth: number,
@@ -346,12 +442,88 @@ function addRecurringPeriod(
   return formatDateForDB(date);
 }
 
+function toDateKey(year: number, monthZeroBased: number, day: number): number {
+  return year * 10000 + (monthZeroBased + 1) * 100 + day;
+}
+
+export function generatePaymentDates(
+  startDate: Date,
+  frequency: Frequency | string,
+  count: number,
+  rule?: PaymentDayRule
+): string[] {
+  const n = Math.floor(Number(count));
+  if (isNaN(startDate.getTime()) || isNaN(n) || n <= 0) return [];
+
+  const normalizedFreq = String(frequency || "mensual").toLowerCase() as Frequency;
+  const startYear = startDate.getFullYear();
+  const startMonth = startDate.getMonth();
+  const startDay = startDate.getDate();
+
+  if (normalizedFreq === "quincenal" && rule?.type === "quincenal") {
+    const [rawD1, rawD2] = [...rule.days].sort((a, b) => a - b);
+    const d1 = Math.max(1, Math.min(27, Math.floor(rawD1)));
+    const d2 = Math.max(d1 + 1, Math.min(31, Math.floor(rawD2)));
+    const startKey = toDateKey(startYear, startMonth, startDay);
+    const dates: string[] = [];
+    let skipped = false;
+
+    for (let monthOffset = 0; dates.length < n && monthOffset < n * 2 + 12; monthOffset++) {
+      const totalMonths = startMonth + monthOffset;
+      const year = startYear + Math.floor(totalMonths / 12);
+      const month = totalMonths % 12;
+      const lastDay = new Date(year, month + 1, 0).getDate();
+
+      const candidates = [Math.min(d1, lastDay), Math.min(d2, lastDay)];
+      for (const day of candidates) {
+        if (dates.length >= n) break;
+        const candidateKey = toDateKey(year, month, day);
+        if (candidateKey > startKey) {
+          if (rule.skipFirst && !skipped) {
+            skipped = true;
+            continue;
+          }
+          dates.push(
+            `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+          );
+        }
+      }
+    }
+    return dates;
+  }
+
+  if (normalizedFreq === "semanal" && rule?.type === "semanal") {
+    const targetWeekday = ((Math.floor(rule.weekday) % 7) + 7) % 7;
+    const startWeekday = startDate.getDay();
+    const diff = (targetWeekday - startWeekday + 7) % 7;
+    let firstOffset = diff === 0 ? 7 : diff;
+    if (rule.skipFirst) {
+      firstOffset += 7;
+    }
+
+    const dates: string[] = [];
+    for (let i = 0; i < n; i++) {
+      const d = new Date(startYear, startMonth, startDay, 12, 0, 0);
+      d.setDate(startDay + firstOffset + i * 7);
+      dates.push(formatDateForDB(d));
+    }
+    return dates;
+  }
+
+  const dates: string[] = [];
+  for (let i = 1; i <= n; i++) {
+    dates.push(addRecurringPeriod(startYear, startMonth, startDay, normalizedFreq, i));
+  }
+  return dates;
+}
+
 export function generateAmortizationSchedule(
   principal: number,
   annualInterestRate: number,
   totalPayments: number,
   frequency: Frequency | string,
-  startDate: Date
+  startDate: Date,
+  paymentDayRule?: PaymentDayRule
 ): PaymentScheduleRow[] {
   const n = Math.floor(Number(totalPayments));
   if (isNaN(principal) || principal <= 0 || isNaN(n) || n <= 0) {
@@ -378,10 +550,12 @@ export function generateAmortizationSchedule(
   let balanceCents = Math.round(principal * 100);
   const paymentCents = Math.round(paymentExact * 100);
   const schedule: PaymentScheduleRow[] = [];
-
-  const startYear = startDate.getFullYear();
-  const startMonth = startDate.getMonth();
-  const startDay = startDate.getDate();
+  const paymentDates = generatePaymentDates(
+    startDate,
+    normalizedFreq,
+    n,
+    paymentDayRule
+  );
 
   for (let i = 1; i <= n; i++) {
     const interestCents =
@@ -403,14 +577,6 @@ export function generateAmortizationSchedule(
     const remainingBalance = remainingBalanceCents / 100;
     const payment = (principalCents + interestCents) / 100;
 
-    const fechaLimite = addRecurringPeriod(
-      startYear,
-      startMonth,
-      startDay,
-      normalizedFreq,
-      i
-    );
-
     schedule.push({
       numero_cuota: i,
       saldo_capital_inicial: balance.toFixed(2),
@@ -418,7 +584,7 @@ export function generateAmortizationSchedule(
       pago_interes: interestPayment.toFixed(2),
       monto_cuota: payment.toFixed(2),
       saldo_capital_final: remainingBalance.toFixed(2),
-      fecha_limite: fechaLimite,
+      fecha_limite: paymentDates[i - 1],
     });
 
     balanceCents = remainingBalanceCents;
@@ -432,7 +598,8 @@ export function generateReditosSchedule(
   monthlyInterestRate: number,
   numberOfPeriodsToProject: number,
   frequency: Frequency | string,
-  startDate: Date
+  startDate: Date,
+  paymentDayRule?: PaymentDayRule
 ): PaymentScheduleRow[] {
   const periods = Math.floor(Number(numberOfPeriodsToProject));
   if (isNaN(principal) || principal <= 0 || isNaN(periods) || periods <= 0) {
@@ -454,20 +621,15 @@ export function generateReditosSchedule(
       : monthlyInterestRate;
   const periodicRate = safeRate / 100;
   const schedule: PaymentScheduleRow[] = [];
-
-  const startYear = startDate.getFullYear();
-  const startMonth = startDate.getMonth();
-  const startDay = startDate.getDate();
+  const paymentDates = generatePaymentDates(
+    startDate,
+    normalizedFreq,
+    periods,
+    paymentDayRule
+  );
 
   for (let i = 1; i <= periods; i++) {
     const interestPayment = parseFloat((principal * periodicRate).toFixed(2));
-    const formattedDate = addRecurringPeriod(
-      startYear,
-      startMonth,
-      startDay,
-      normalizedFreq,
-      i
-    );
 
     schedule.push({
       numero_cuota: i,
@@ -476,7 +638,7 @@ export function generateReditosSchedule(
       pago_interes: interestPayment.toFixed(2),
       monto_cuota: interestPayment.toFixed(2),
       saldo_capital_final: principal.toFixed(2),
-      fecha_limite: formattedDate,
+      fecha_limite: paymentDates[i - 1],
     });
   }
 

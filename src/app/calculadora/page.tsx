@@ -1,9 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { format } from "date-fns";
 import DataTable from "react-data-table-component";
-import { Frequency, PaymentScheduleRow } from "../lib/defintions";
-import { generateAmortizationSchedule } from "../lib/helpers";
+import { Frequency, PaymentDayRule, PaymentScheduleRow } from "../lib/defintions";
+import { generateAmortizationSchedule, parseDiasPago } from "../lib/helpers";
+import PaymentDaysSelector from "../components/PaymentDaysSelector";
 import {
   dataTableCustomStyles,
   DEFAULT_ROWS_PER_PAGE,
@@ -29,6 +31,12 @@ export default function LoanCalculator() {
   const [amount, setAmount] = useState<string>("");
   const [annualInterestRate, setAnnualInterestRate] = useState<string>("");
   const [frequency, setFrequency] = useState<Frequency>("mensual");
+  const [fechaInicio, setFechaInicio] = useState<string>(
+    format(new Date(), "yyyy-MM-dd")
+  );
+  const [paymentDayRule, setPaymentDayRule] = useState<PaymentDayRule>({
+    type: "mensual",
+  });
   const [term, setTerm] = useState<string>("");
   const [summary, setSummary] = useState<CalculatorSummary | null>(null);
   const [paymentSchedule, setPaymentSchedule] = useState<PaymentScheduleRow[]>(
@@ -55,13 +63,20 @@ export default function LoanCalculator() {
       return;
     }
 
-    const startDate = new Date();
+    const [year, month, day] = fechaInicio.split("-").map(Number);
+    const startDate = new Date(year, month - 1, day, 12, 0, 0);
+    if (isNaN(startDate.getTime())) {
+      setError("Ingresa una fecha de inicio válida.");
+      return;
+    }
+
     const schedule = generateAmortizationSchedule(
       numericAmount,
       numericRate,
       numericTerm,
       frequency,
-      startDate
+      startDate,
+      paymentDayRule
     );
 
     if (schedule.length === 0) {
@@ -93,10 +108,22 @@ export default function LoanCalculator() {
     setAmount("");
     setAnnualInterestRate("");
     setFrequency("mensual");
+    setFechaInicio(format(new Date(), "yyyy-MM-dd"));
+    setPaymentDayRule({ type: "mensual" });
     setTerm("");
     setSummary(null);
     setPaymentSchedule([]);
     setError(null);
+  };
+
+  const handleFrequencyChange = (nextFreq: Frequency) => {
+    setFrequency(nextFreq);
+    const parts = fechaInicio.split("-").map(Number);
+    const startLocal =
+      parts.length === 3
+        ? new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0)
+        : new Date();
+    setPaymentDayRule(parseDiasPago(nextFreq, null, startLocal));
   };
 
   const columns = [
@@ -247,7 +274,9 @@ export default function LoanCalculator() {
               </label>
               <select
                 value={frequency}
-                onChange={(e) => setFrequency(e.target.value as Frequency)}
+                onChange={(e) =>
+                  handleFrequencyChange(e.target.value as Frequency)
+                }
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
               >
                 <option value="semanal">Semanal</option>
@@ -278,6 +307,26 @@ export default function LoanCalculator() {
               />
             </div>
           </div>
+
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Fecha de inicio
+            </label>
+            <input
+              type="date"
+              required
+              value={fechaInicio}
+              onChange={(e) => setFechaInicio(e.target.value)}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+            />
+          </div>
+
+          <PaymentDaysSelector
+            frequency={frequency}
+            fechaInicio={fechaInicio}
+            rule={paymentDayRule}
+            onChange={setPaymentDayRule}
+          />
 
           <div className="flex flex-col-reverse sm:flex-row justify-end gap-3 pt-4 border-t border-gray-200">
             {hasInputs && (

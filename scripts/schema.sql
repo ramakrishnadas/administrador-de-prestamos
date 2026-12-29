@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS prestamo (
   saldo NUMERIC(12, 2) NOT NULL CHECK (saldo >= 0),
   fecha_inicio DATE NOT NULL,
   fecha_fin DATE,
+  dias_pago TEXT,
   tipo_comision_intermediario TEXT CHECK (
     tipo_comision_intermediario IN (
       'primera_cuota_interes',
@@ -98,6 +99,8 @@ CREATE TABLE IF NOT EXISTS prestamo (
 );
 
 -- Ensure v2 columns exist if upgrading from a v1 database
+ALTER TABLE prestamo
+  ADD COLUMN IF NOT EXISTS dias_pago TEXT;
 ALTER TABLE prestamo
   ADD COLUMN IF NOT EXISTS tipo_comision_intermediario TEXT CHECK (
     tipo_comision_intermediario IN (
