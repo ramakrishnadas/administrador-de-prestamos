@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Inversionista,
   PrestamoInversionistaWithDetails,
@@ -10,81 +11,111 @@ import InversionistaForm from "./InversionistaForm";
 export function InversionistaEntryModal({
   onSave,
   onCancel,
+  excludeIds = [],
 }: {
   onSave: (entry: PrestamoInversionistaWithDetails) => void;
   onCancel: () => void;
+  excludeIds?: number[];
 }) {
-  const [existingInversionistas, setExistingInversionistas] = useState<
-    Inversionista[]
-  >([]);
+  const queryClient = useQueryClient();
+  const { data: existingInversionistas = [], isError } = useQuery({
+    queryKey: ["inversionista"],
+    queryFn: fetchInversionistas,
+  });
+
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [showInversionistaModal, setShowInversionistaModal] = useState(false);
-  const [tempInversionista, setTempInversionista] =
-    useState<Inversionista | null>(null);
 
   const [monto, setMonto] = useState("");
-  const [gananciaInv, setGananciaInv] = useState("100"); // Start with 100% for investor
-  const [gananciaAdm, setGananciaAdm] = useState("0"); // Start with 0% for admin
+  const [gananciaInv, setGananciaInv] = useState("100");
+  const [gananciaAdm, setGananciaAdm] = useState("0");
+  const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchInversionistas().then(setExistingInversionistas);
-  }, []);
+  const availableInversionistas = existingInversionistas.filter(
+    (inv) => !excludeIds.includes(inv.id)
+  );
 
-  const handleInversionistaSave = async (newInversionista: Inversionista) => {
-    setExistingInversionistas([...existingInversionistas, newInversionista]);
+  const handleInversionistaSave = (newInversionista: Inversionista) => {
+    queryClient.invalidateQueries({ queryKey: ["inversionista"] });
     setSelectedId(newInversionista.id);
-    setTempInversionista(null);
     setShowInversionistaModal(false);
   };
 
+  const roundTenth = (num: number) => Math.round(num * 10) / 10;
+
   const handleGananciaInvChange = (value: string) => {
-    const numValue = parseFloat(value) || 0;
-    
-    if (numValue > 100) {
-      // If user tries to input more than 100, cap it at 100
+    if (value === "") {
+      setGananciaInv("");
+      setGananciaAdm("100");
+      return;
+    }
+    const numValue = parseFloat(value);
+    if (isNaN(numValue)) return;
+
+    if (numValue >= 100) {
       setGananciaInv("100");
       setGananciaAdm("0");
-    } else if (numValue < 0) {
-      // If user tries to input negative, set to 0
+    } else if (numValue <= 0) {
       setGananciaInv("0");
       setGananciaAdm("100");
     } else {
       setGananciaInv(value);
-      // Automatically calculate admin gain as 100 - investor gain
-      setGananciaAdm(String(100 - numValue));
+      setGananciaAdm(String(roundTenth(100 - numValue)));
     }
   };
 
   const handleGananciaAdmChange = (value: string) => {
-    const numValue = parseFloat(value) || 0;
-    
-    if (numValue > 100) {
-      // If user tries to input more than 100, cap it at 100
+    if (value === "") {
+      setGananciaAdm("");
+      setGananciaInv("100");
+      return;
+    }
+    const numValue = parseFloat(value);
+    if (isNaN(numValue)) return;
+
+    if (numValue >= 100) {
       setGananciaAdm("100");
       setGananciaInv("0");
-    } else if (numValue < 0) {
-      // If user tries to input negative, set to 0
+    } else if (numValue <= 0) {
       setGananciaAdm("0");
       setGananciaInv("100");
     } else {
       setGananciaAdm(value);
-      // Automatically calculate investor gain as 100 - admin gain
-      setGananciaInv(String(100 - numValue));
+      setGananciaInv(String(roundTenth(100 - numValue)));
     }
   };
 
   const handleSubmit = () => {
+    setError(null);
     const inversionista = existingInversionistas.find(
       (i) => i.id === selectedId
     );
-    if (!inversionista) return;
+    if (!inversionista) {
+      setError("Selecciona un inversionista.");
+      return;
+    }
+    if (excludeIds.includes(inversionista.id)) {
+      setError("Este inversionista ya fue agregado al préstamo.");
+      return;
+    }
+    const montoNum = parseFloat(monto);
+    if (isNaN(montoNum) || montoNum <= 0) {
+      setError("El monto invertido debe ser mayor a 0.");
+      return;
+    }
+    const invPct = parseFloat(gananciaInv);
+    const admPct = parseFloat(gananciaAdm);
+    if (isNaN(invPct) || isNaN(admPct) || Math.abs(invPct + admPct - 100) > 0.1) {
+      setError("La distribución de ganancias debe sumar 100%.");
+      return;
+    }
 
     onSave({
       id_inversionista: inversionista.id,
       inversionista,
-      monto_invertido: monto,
-      ganancia_inversionista: String(parseFloat(gananciaInv) / 100),
-      ganancia_administrador: String(parseFloat(gananciaAdm) / 100),
+      monto_invertido: montoNum.toFixed(2),
+      ganancia_inversionista: String(roundTenth(invPct) / 100),
+      ganancia_administrador: String(roundTenth(admPct) / 100),
     });
   };
 
@@ -121,6 +152,12 @@ export function InversionistaEntryModal({
           </button>
         </div>
 
+        {(error || isError) && (
+          <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm mb-4">
+            {error || "Error al cargar la lista de inversionistas."}
+          </div>
+        )}
+
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -148,7 +185,7 @@ export function InversionistaEntryModal({
                   className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
                 >
                   <option value="">Selecciona un inversionista</option>
-                  {existingInversionistas.map((inv) => (
+                  {availableInversionistas.map((inv) => (
                     <option key={inv.id} value={inv.id}>
                       {inv.nombre_completo}
                     </option>
@@ -196,7 +233,7 @@ export function InversionistaEntryModal({
                   </div>
                   <input
                     type="number"
-                    min="0"
+                    min="0.01"
                     step="0.01"
                     required
                     placeholder="0.00"
@@ -293,7 +330,6 @@ export function InversionistaEntryModal({
           <EntityModal
             visible={showInversionistaModal}
             onClose={() => setShowInversionistaModal(false)}
-            initialData={tempInversionista ?? undefined}
             onSave={handleInversionistaSave}
             FormComponent={InversionistaForm}
           />

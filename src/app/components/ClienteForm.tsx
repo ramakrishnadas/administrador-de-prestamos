@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { fetchClienteById } from "../lib/helpers"
+import { useQueryClient } from "@tanstack/react-query";
+import { fetchClienteById } from "../lib/helpers";
 import { Cliente } from "../lib/defintions";
 
 type ClienteFormProps = {
@@ -28,36 +29,51 @@ export default function ClienteForm({
   });
 
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [loading, setLoading] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    if (id) {
-      fetchClienteById(id)
-        .then((data) => {
-          if (!data) {
-            setError("Cliente no encontrado.");
-            return;
-          }
-          setFormData({
-            nombre_completo: data.nombre_completo ?? "",
-            nro_telefono: data.nro_telefono ?? "",
-            direccion: data.direccion ?? "",
-            email: data.email ?? "",
-            ocupacion: data.ocupacion ?? "",
-            domicilio_laboral: data.domicilio_laboral ?? "",
-            link_comprobante: data.link_comprobante ?? "",
-          });
-        })
-        .catch((err) => {
-          console.error(err);
-          setError("Error al obtener datos del cliente.")
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+
+    fetchClienteById(id)
+      .then((data) => {
+        if (!active) return;
+        if (!data) {
+          setError("Cliente no encontrado.");
+          return;
+        }
+        setFormData({
+          nombre_completo: data.nombre_completo ?? "",
+          nro_telefono: data.nro_telefono ?? "",
+          direccion: data.direccion ?? "",
+          email: data.email ?? "",
+          ocupacion: data.ocupacion ?? "",
+          domicilio_laboral: data.domicilio_laboral ?? "",
+          link_comprobante: data.link_comprobante ?? "",
         });
-    }
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error(err);
+        setError("Error al obtener datos del cliente.");
+      });
+
+    return () => {
+      active = false;
+    };
   }, [id]);
-  
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -70,17 +86,16 @@ export default function ClienteForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || submitted) return;
     setLoading(true);
     setError(null);
     setSuccess(null);
 
     try {
-      // Prepare data for API: Convert empty strings to null
       const dataToSubmit = {
         ...formData,
         email: formData.email?.trim() === "" ? null : formData.email?.trim(),
       };
-
 
       const method = id ? "PUT" : "POST";
       const response = await fetch(
@@ -92,23 +107,25 @@ export default function ClienteForm({
         }
       );
 
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Error guardando al cliente");
 
+      await queryClient.invalidateQueries({ queryKey: ["cliente"] });
+      if (id) {
+        await queryClient.invalidateQueries({ queryKey: ["cliente", id] });
+      }
+
+      setSubmitted(true);
       setSuccess(id ? "Cliente modificado exitosamente" : "Cliente creado exitosamente");
 
-      // ✅ Call onSave if it's present (used in modal)
       if (onSave) {
         onSave(result as Cliente);
       } else {
-        // ✅ Otherwise, redirect (used in standalone page)
-        setTimeout(() => {
+        redirectTimerRef.current = setTimeout(() => {
           router.push("/cliente");
-        }, 1500);
+        }, 1200);
       }
-
     } catch (err: unknown) {
-      // Check if the error is an instance of Error
       if (err instanceof Error) {
         setError(err.message || "Ocurrió un error");
       } else {
@@ -117,8 +134,6 @@ export default function ClienteForm({
     } finally {
       setLoading(false);
     }
-
-
   };
 
   return (
@@ -245,9 +260,7 @@ export default function ClienteForm({
               <input
                 type="file"
                 name="link_comprobante"
-                value={formData.link_comprobante}
-                onChange={handleChange}
-                readOnly
+                disabled
                 className="w-full border border-gray-200 rounded-lg px-3 py-2 text-gray-500 bg-gray-50 cursor-not-allowed text-sm focus:outline-none file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-gray-100 file:text-gray-500"
               />
             </div>
@@ -268,7 +281,7 @@ export default function ClienteForm({
           <button
             type="submit"
             className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 disabled:bg-gray-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
-            disabled={loading}
+            disabled={loading || submitted}
           >
             {loading ? "Guardando..." : id ? "Guardar Cambios" : "Registrar"}
           </button>

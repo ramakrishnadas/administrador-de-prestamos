@@ -236,13 +236,15 @@ function getInitials(name?: string | null, email?: string | null): string {
   return source.slice(0, 2).toUpperCase();
 }
 
-function buildBreadcrumbs(pathname: string): { label: string; href: string }[] {
+function buildBreadcrumbs(
+  pathname: string
+): { label: string; href: string | null }[] {
   const segments = pathname.split("/").filter(Boolean);
   if (segments.length === 0) {
     return [{ label: "Inicio", href: "/" }];
   }
 
-  const crumbs: { label: string; href: string }[] = [
+  const crumbs: { label: string; href: string | null }[] = [
     { label: "Inicio", href: "/" },
   ];
 
@@ -252,17 +254,23 @@ function buildBreadcrumbs(pathname: string): { label: string; href: string }[] {
     const prevSegment = index > 0 ? segments[index - 1] : "";
 
     let label: string;
+    let href: string | null = currentPath;
+
     if (segment === "nuevo" && NEW_ROUTE_LABELS[prevSegment]) {
       label = NEW_ROUTE_LABELS[prevSegment];
     } else if (ROUTE_LABELS[segment]) {
       label = ROUTE_LABELS[segment];
     } else if (/^\d+$/.test(segment)) {
       label = `#${segment}`;
+      // /aval/[id] has no standalone view page
+      if (prevSegment === "aval") {
+        href = null;
+      }
     } else {
       label = segment.charAt(0).toUpperCase() + segment.slice(1);
     }
 
-    crumbs.push({ label, href: currentPath });
+    crumbs.push({ label, href });
   });
 
   return crumbs;
@@ -297,7 +305,7 @@ export default function AppShell({ session, user, children }: AppShellProps) {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [mobileOpen]);
 
-  if (!session) {
+  if (!session || pathname === "/login") {
     return <>{children}</>;
   }
 
@@ -626,7 +634,7 @@ export default function AppShell({ session, user, children }: AppShellProps) {
               {breadcrumbs.map((crumb, index) => {
                 const isLast = index === breadcrumbs.length - 1;
                 return (
-                  <React.Fragment key={crumb.href}>
+                  <React.Fragment key={`${crumb.label}-${index}`}>
                     {index > 0 && (
                       <svg
                         xmlns="http://www.w3.org/2000/svg"
@@ -643,8 +651,14 @@ export default function AppShell({ session, user, children }: AppShellProps) {
                         />
                       </svg>
                     )}
-                    {isLast ? (
-                      <span className="truncate font-semibold text-gray-900">
+                    {isLast || !crumb.href ? (
+                      <span
+                        className={
+                          isLast
+                            ? "truncate font-semibold text-gray-900"
+                            : "truncate text-gray-500"
+                        }
+                      >
                         {crumb.label}
                       </span>
                     ) : (

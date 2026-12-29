@@ -1,12 +1,7 @@
-"use client"
+"use client";
 
 import PrestamoForm from "@/app/components/PrestamoForm";
 
-export default function NuevoClientePage() {
-  
-  return (
-    <div className="container mx-auto mt-6">
-      <PrestamoForm id={undefined} />
-    </div>
-  );
+export default function NuevoPrestamoPage() {
+  return <PrestamoForm id={undefined} />;
 }

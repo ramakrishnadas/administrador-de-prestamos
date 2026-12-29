@@ -6,6 +6,7 @@ import DataTable from "react-data-table-component";
 import React from "react";
 import { fetchPagos, toTitleCaseWord, formatDateString } from "../lib/helpers";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
 import {
   dataTableCustomStyles,
@@ -15,6 +16,7 @@ import {
 } from "../lib/tableStyles";
 
 export default function PagosPage() {
+  const router = useRouter();
   const [filterText, setFilterText] = React.useState('');
   const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
 
@@ -25,12 +27,28 @@ export default function PagosPage() {
     }
   };
 
-  const { data: pagos, isLoading } = useQuery({ queryKey: ["pago"], queryFn: fetchPagos });
+  const { data: pagos, isLoading, isError, refetch } = useQuery({ queryKey: ["pago"], queryFn: fetchPagos });
 
   if (isLoading)
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <p className="text-base font-medium text-gray-500">Cargando...</p>
+      </div>
+    );
+
+  if (isError)
+    return (
+      <div className="max-w-7xl mx-auto">
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center space-y-3">
+          <p className="text-sm font-medium text-red-700">Error al cargar los pagos.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
       </div>
     );
 
@@ -114,11 +132,12 @@ export default function PagosPage() {
           paginationComponentOptions={paginationComponentOptions}
           customStyles={dataTableCustomStyles}
           persistTableHead
+          onRowClicked={(row) => router.push(`/prestamo/${row.id_prestamo}`)}
           highlightOnHover
           pointerOnHover
           striped
           defaultSortFieldId="fecha"
-          defaultSortAsc={true}
+          defaultSortAsc={false}
           noDataComponent={<div className="py-8 text-sm text-gray-500">No hay pagos para mostrar.</div>}
         />
       </div>

@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { fetchIntermediarioById } from "../lib/helpers"
+import { useQueryClient } from "@tanstack/react-query";
+import { fetchIntermediarioById } from "../lib/helpers";
 import { Intermediario } from "../lib/defintions";
 
 type IntermediarioFormProps = {
-  onSave?: (cliente: Intermediario) => void;
+  onSave?: (intermediario: Intermediario) => void;
   onCancel?: () => void;
   id?: string;
 };
@@ -23,32 +24,47 @@ export default function IntermediarioForm({
   });
 
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [loading, setLoading] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    if (id) {
-      fetchIntermediarioById(id)
-        .then((data) => {
-          if (!data) {
-            setError("Intermediario no encontrado.");
-            return;
-          }
-          setFormData({
-            nombre_completo: data.nombre_completo ?? "",
-            nro_telefono: data.nro_telefono ?? "",
-            email: data.email ?? "",
-          });
-        })
-        .catch((err) => {
-          console.error(err);
-          setError("Error al obtener datos del intermediario.")
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+
+    fetchIntermediarioById(id)
+      .then((data) => {
+        if (!active) return;
+        if (!data) {
+          setError("Intermediario no encontrado.");
+          return;
+        }
+        setFormData({
+          nombre_completo: data.nombre_completo ?? "",
+          nro_telefono: data.nro_telefono ?? "",
+          email: data.email ?? "",
         });
-    }
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error(err);
+        setError("Error al obtener datos del intermediario.");
+      });
+
+    return () => {
+      active = false;
+    };
   }, [id]);
-  
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -61,6 +77,7 @@ export default function IntermediarioForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || submitted) return;
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -81,23 +98,25 @@ export default function IntermediarioForm({
         }
       );
 
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Error guardando al intermediario");
 
+      await queryClient.invalidateQueries({ queryKey: ["intermediario"] });
+      if (id) {
+        await queryClient.invalidateQueries({ queryKey: ["intermediario", id] });
+      }
+
+      setSubmitted(true);
       setSuccess(id ? "Intermediario modificado exitosamente" : "Intermediario creado exitosamente");
 
-      // ✅ Call onSave if it's present (used in modal)
       if (onSave) {
         onSave(result as Intermediario);
       } else {
-        // ✅ Otherwise, redirect (used in standalone page)
-        setTimeout(() => {
+        redirectTimerRef.current = setTimeout(() => {
           router.push("/intermediario");
-        }, 1500);
+        }, 1200);
       }
-
     } catch (err: unknown) {
-      // Check if the error is an instance of Error
       if (err instanceof Error) {
         setError(err.message || "Ocurrió un error");
       } else {
@@ -192,7 +211,7 @@ export default function IntermediarioForm({
           <button
             type="submit"
             className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 disabled:bg-gray-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
-            disabled={loading}
+            disabled={loading || submitted}
           >
             {loading ? "Guardando..." : id ? "Guardar Cambios" : "Registrar"}
           </button>

@@ -1,111 +1,193 @@
-import { NextResponse } from 'next/server';
-import { sql } from '@vercel/postgres';
-import { updateReditosFutureSchedule } from '@/app/lib/helpers';
+import { NextResponse } from "next/server";
+import { db } from "@vercel/postgres";
+import { updateReditosFutureSchedule } from "@/app/lib/server/reditosSchedule";
+import {
+  handleApiError,
+  HttpError,
+  parseJsonBody,
+  parsePositiveInt,
+  requireAuth,
+} from "@/app/lib/server/apiUtils";
 
-export async function POST(request: Request, { params }: { params: Promise<{ id_prestamo: string }> }) {
-try {
+export async function POST(
+  request: Request,
+  { params }: { params: Promise<{ id_prestamo: string }> }
+) {
+  const authError = await requireAuth();
+  if (authError) return authError;
 
+  const client = await db.connect();
+
+  try {
     const { id_prestamo } = await params;
-
-    if (isNaN(parseInt(id_prestamo, 10))) {
-        return NextResponse.json({ error: 'Invalid id_prestamo' }, { status: 400 });
+    const prestamoId = parsePositiveInt(id_prestamo);
+    if (!prestamoId) {
+      return NextResponse.json(
+        { error: "Invalid id_prestamo" },
+        { status: 400 }
+      );
     }
 
-    const { numero_cuota, metodo_de_pago, monto_capital, monto_interes, monto_total, fecha } = await request.json();
+    const parsedBody = await parseJsonBody<{
+      numero_cuota?: unknown;
+      metodo_de_pago?: unknown;
+      monto_capital?: unknown;
+      monto_interes?: unknown;
+      monto_total?: unknown;
+      fecha?: unknown;
+    }>(request);
+    if (!parsedBody.ok) return parsedBody.response;
 
-    // Validaciones
-    if (!id_prestamo || !monto_total || !fecha || monto_capital === undefined || monto_interes === undefined || !metodo_de_pago) {
-      return NextResponse.json({ error: 'Campos obligatorios vacíos' }, { status: 400 });
+    const {
+      numero_cuota,
+      metodo_de_pago,
+      monto_capital,
+      monto_interes,
+      monto_total,
+      fecha,
+    } = parsedBody.data;
+
+    const cuotaNum = parsePositiveInt(numero_cuota);
+    const metodo = String(metodo_de_pago ?? "").trim();
+    const fechaStr = String(fecha ?? "").trim();
+    const montoCapitalNum = parseFloat(String(monto_capital ?? ""));
+    const montoInteresNum = parseFloat(String(monto_interes ?? ""));
+    const montoTotalNum = parseFloat(String(monto_total ?? ""));
+
+    if (
+      !cuotaNum ||
+      !metodo ||
+      !fechaStr ||
+      isNaN(montoCapitalNum) ||
+      isNaN(montoInteresNum) ||
+      isNaN(montoTotalNum)
+    ) {
+      return NextResponse.json(
+        { error: "Campos obligatorios vacíos o inválidos" },
+        { status: 400 }
+      );
     }
 
-    await sql`BEGIN`;
+    if (montoCapitalNum < 0 || montoInteresNum < 0 || montoTotalNum <= 0) {
+      return NextResponse.json(
+        { error: "Los montos del pago deben ser válidos y positivos" },
+        { status: 400 }
+      );
+    }
+
+    await client.sql`BEGIN`;
 
     try {
-      // 1. PRIMERO: Obtener información del préstamo incluyendo el tipo
-      const datosPrestamo = await sql`
-        SELECT
-            p.id_tipo_prestamo,
-            tp.nombre as tipo_prestamo_nombre
+      const datosPrestamo = await client.sql`
+        SELECT p.id_tipo_prestamo, p.saldo, tp.nombre AS tipo_prestamo_nombre
         FROM prestamo p
         LEFT JOIN tipo_prestamo tp ON p.id_tipo_prestamo = tp.id
-        WHERE p.id = ${id_prestamo};
-        `;
+        WHERE p.id = ${prestamoId}
+        FOR UPDATE OF p;
+      `;
 
-        if (datosPrestamo.rows.length === 0) {
-            throw new Error('Préstamo no encontrado');
-        }
+      if (datosPrestamo.rows.length === 0) {
+        throw new HttpError(404, "Préstamo no encontrado");
+      }
 
-        const { 
-            tipo_prestamo_nombre,  
-        } = datosPrestamo.rows[0];
+      const { tipo_prestamo_nombre, saldo: saldoActualRaw } =
+        datosPrestamo.rows[0];
+      const saldoActual = parseFloat(String(saldoActualRaw ?? "0"));
 
-      // 2. Insertar pago
-      const paymentResult = await sql`
+      const cuotaResult = await client.sql`
+        SELECT id, estado
+        FROM cronograma_pagos
+        WHERE id_prestamo = ${prestamoId} AND numero_cuota = ${cuotaNum}
+        FOR UPDATE;
+      `;
+
+      if (cuotaResult.rows.length === 0) {
+        throw new HttpError(404, "Cuota no encontrada en el cronograma");
+      }
+
+      if (cuotaResult.rows[0].estado !== "pendiente") {
+        throw new HttpError(
+          409,
+          "Esta cuota ya fue pagada o cancelada anteriormente"
+        );
+      }
+
+      if (montoCapitalNum > saldoActual + 0.01) {
+        throw new HttpError(
+          400,
+          `El abono a capital ($${montoCapitalNum.toFixed(2)}) no puede superar el saldo pendiente ($${saldoActual.toFixed(2)})`
+        );
+      }
+
+      const effectiveCapital = Math.min(montoCapitalNum, saldoActual);
+
+      const paymentResult = await client.sql`
         INSERT INTO pago (id_prestamo, metodo_de_pago, monto_total, fecha, monto_capital, monto_interes)
-        VALUES (${id_prestamo}, ${metodo_de_pago}, ${monto_total}, ${fecha}, ${monto_capital}, ${monto_interes})
+        VALUES (${prestamoId}, ${metodo}, ${montoTotalNum}, ${fechaStr}, ${effectiveCapital}, ${montoInteresNum})
         RETURNING *;
       `;
 
-      // 3. Actualizar saldo del préstamo (solo si se pagó capital)
-      if (monto_capital > 0) {
-        await sql`
-          UPDATE prestamo 
-          SET saldo = saldo - ${monto_capital}
-          WHERE id = ${id_prestamo};
+      if (effectiveCapital > 0) {
+        await client.sql`
+          UPDATE prestamo
+          SET saldo = GREATEST(0, saldo - ${effectiveCapital}), updated_at = now()
+          WHERE id = ${prestamoId};
         `;
       }
 
-      // 4. Marcar la cuota como pagada
-      await sql`
-        UPDATE cronograma_pagos 
+      await client.sql`
+        UPDATE cronograma_pagos
         SET estado = 'pagado', id_pago = ${paymentResult.rows[0].id}
-        WHERE id_prestamo = ${id_prestamo} AND numero_cuota = ${numero_cuota};
+        WHERE id = ${cuotaResult.rows[0].id};
       `;
 
-      // 5. ✅ SOLO recalcular si es Réditos y se pagó capital adicional
-      if (tipo_prestamo_nombre === 'Reditos') {
-        // Actualizar saldo y monto del prestamo
-        await sql`
-          UPDATE prestamo 
-          SET monto = monto - ${monto_capital}
-          WHERE id = ${id_prestamo};
-        `;
+      if (tipo_prestamo_nombre === "Reditos") {
+        if (effectiveCapital > 0) {
+          await client.sql`
+            UPDATE prestamo
+            SET monto = GREATEST(0, monto - ${effectiveCapital}), updated_at = now()
+            WHERE id = ${prestamoId};
+          `;
+        }
 
-        // Obtener saldo actual
-        const saldoActualResult = await sql`
-          SELECT saldo FROM prestamo WHERE id = ${id_prestamo};
+        const nuevoSaldoResult = await client.sql`
+          SELECT saldo FROM prestamo WHERE id = ${prestamoId};
         `;
-        const saldoActual = saldoActualResult.rows[0].saldo;
+        const nuevoSaldo = parseFloat(
+          String(nuevoSaldoResult.rows[0]?.saldo ?? "0")
+        );
 
-        if (saldoActual > 0) {
-          await updateReditosFutureSchedule(parseInt(id_prestamo));
+        if (nuevoSaldo > 0) {
+          await updateReditosFutureSchedule(client, prestamoId);
         } else {
-          // Cancelar cuotas pendientes si ya no hay deuda
-          await sql`
-            UPDATE cronograma_pagos 
+          await client.sql`
+            UPDATE cronograma_pagos
             SET estado = 'cancelado'
-            WHERE id_prestamo = ${id_prestamo} AND estado = 'pendiente';
+            WHERE id_prestamo = ${prestamoId} AND estado = 'pendiente';
           `;
         }
       }
 
-      await sql`COMMIT`;
+      await client.sql`COMMIT`;
 
-      return NextResponse.json({
-        message: 'Pago registrado exitosamente',
-        payment: paymentResult.rows[0],
-      }, { status: 200 });
-
-    } catch (error) {
-      await sql`ROLLBACK`;
-      throw error;
+      return NextResponse.json(
+        {
+          message: "Pago registrado exitosamente",
+          payment: paymentResult.rows[0],
+        },
+        { status: 201 }
+      );
+    } catch (err) {
+      try {
+        await client.sql`ROLLBACK`;
+      } catch {
+        // Ignore rollback errors
+      }
+      throw err;
     }
-
-    } catch (error) {
-        console.error('Error procesando pago:', error);
-        return NextResponse.json(
-        { error: 'Error interno del servidor: ' + (error instanceof Error ? error.message : 'Error desconocido') },
-        { status: 500 }
-        );
-    }
+  } catch (error) {
+    return handleApiError(error, "Error procesando pago");
+  } finally {
+    client.release();
+  }
 }

@@ -1,8 +1,8 @@
-"use client"
+"use client";
 
 import { useState } from "react";
 import DataTable from "react-data-table-component";
-import { Frequency, PaymentScheduleRow, Result } from "../lib/defintions";
+import { Frequency, PaymentScheduleRow } from "../lib/defintions";
 import { generateAmortizationSchedule } from "../lib/helpers";
 import {
   dataTableCustomStyles,
@@ -17,45 +17,45 @@ const formatCurrency = (value: number) =>
     currency: "USD",
   }).format(value);
 
+type CalculatorSummary = {
+  totalToPay: number;
+  paymentPerPeriod: number;
+  totalInterest: number;
+  frequency: Frequency;
+  installments: number;
+};
+
 export default function LoanCalculator() {
   const [amount, setAmount] = useState<string>("");
   const [annualInterestRate, setAnnualInterestRate] = useState<string>("");
   const [frequency, setFrequency] = useState<Frequency>("mensual");
   const [term, setTerm] = useState<string>("");
-  const [result, setResult] = useState<Result | null>(null);
-  const [paymentSchedule, setPaymentSchedule] = useState<PaymentScheduleRow[]>([]);
+  const [summary, setSummary] = useState<CalculatorSummary | null>(null);
+  const [paymentSchedule, setPaymentSchedule] = useState<PaymentScheduleRow[]>(
+    []
+  );
+  const [error, setError] = useState<string | null>(null);
 
   const calculate = () => {
+    setError(null);
     const numericAmount = parseFloat(amount);
     const numericRate = parseFloat(annualInterestRate);
-    const numericTerm = parseFloat(term);
+    const numericTerm = parseInt(term, 10);
 
-    if (isNaN(numericAmount) || isNaN(numericRate) || isNaN(numericTerm)) return;
-
-    const periodsPerYear: Record<Frequency, number> = {
-      semanal: 52,
-      quincenal: 24,
-      mensual: 12,
-    };
-
-    const periods = periodsPerYear[frequency];
-    const periodicRate = (numericRate / 100) / periods;
-
-    // Compound amortization payment formula
-    const paymentPerPeriod =
-      numericAmount *
-      (periodicRate * Math.pow(1 + periodicRate, numericTerm)) /
-      (Math.pow(1 + periodicRate, numericTerm) - 1);
-
-    const totalToPay = paymentPerPeriod * numericTerm;
-
-    setResult({
-      totalToPay: totalToPay.toFixed(2),
-      paymentPerPeriod: paymentPerPeriod.toFixed(2),
-    });
+    if (isNaN(numericAmount) || numericAmount <= 0) {
+      setError("El monto del préstamo debe ser mayor a 0.");
+      return;
+    }
+    if (isNaN(numericRate) || numericRate < 0) {
+      setError("La tasa de interés anual debe ser 0 o mayor.");
+      return;
+    }
+    if (isNaN(numericTerm) || numericTerm < 1) {
+      setError("El plazo debe ser al menos 1 cuota.");
+      return;
+    }
 
     const startDate = new Date();
-
     const schedule = generateAmortizationSchedule(
       numericAmount,
       numericRate,
@@ -63,6 +63,29 @@ export default function LoanCalculator() {
       frequency,
       startDate
     );
+
+    if (schedule.length === 0) {
+      setError("No se pudo generar el desglose con los valores ingresados.");
+      return;
+    }
+
+    const totalToPay = schedule.reduce(
+      (acc, row) => acc + parseFloat(row.monto_cuota),
+      0
+    );
+    const totalInterest = schedule.reduce(
+      (acc, row) => acc + parseFloat(row.pago_interes),
+      0
+    );
+    const paymentPerPeriod = parseFloat(schedule[0].monto_cuota);
+
+    setSummary({
+      totalToPay,
+      paymentPerPeriod,
+      totalInterest,
+      frequency,
+      installments: schedule.length,
+    });
     setPaymentSchedule(schedule);
   };
 
@@ -71,13 +94,10 @@ export default function LoanCalculator() {
     setAnnualInterestRate("");
     setFrequency("mensual");
     setTerm("");
-    setResult(null);
+    setSummary(null);
     setPaymentSchedule([]);
+    setError(null);
   };
-
-  const totalInterest = result
-    ? Math.max(0, parseFloat(result.totalToPay) - (parseFloat(amount) || 0))
-    : 0;
 
   const columns = [
     {
@@ -95,7 +115,8 @@ export default function LoanCalculator() {
       format: (row: PaymentScheduleRow) =>
         formatCurrency(parseFloat(row.saldo_capital_inicial)),
       sortFunction: (a: PaymentScheduleRow, b: PaymentScheduleRow) =>
-        parseFloat(a.saldo_capital_inicial) - parseFloat(b.saldo_capital_inicial),
+        parseFloat(a.saldo_capital_inicial) -
+        parseFloat(b.saldo_capital_inicial),
     },
     {
       name: "Pago Capital",
@@ -148,7 +169,7 @@ export default function LoanCalculator() {
     },
   ];
 
-  const hasInputs = Boolean(amount || annualInterestRate || term || result);
+  const hasInputs = Boolean(amount || annualInterestRate || term || summary);
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">
@@ -171,6 +192,12 @@ export default function LoanCalculator() {
             Parámetros del Préstamo
           </h2>
 
+          {error && (
+            <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
+              {error}
+            </div>
+          )}
+
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">
               Monto del préstamo
@@ -182,7 +209,7 @@ export default function LoanCalculator() {
               <input
                 type="number"
                 step="0.01"
-                min="0"
+                min="0.01"
                 required
                 placeholder="0.00"
                 value={amount}
@@ -277,7 +304,7 @@ export default function LoanCalculator() {
             Resumen del Cálculo
           </h2>
 
-          {!result ? (
+          {!summary ? (
             <div className="flex flex-col items-center justify-center text-center py-12 px-6 border border-dashed border-gray-200 rounded-xl bg-gray-50/50">
               <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600 mb-3">
                 <svg
@@ -307,10 +334,10 @@ export default function LoanCalculator() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="bg-blue-50/70 border border-blue-100 rounded-xl p-4">
                 <p className="text-xs font-medium uppercase tracking-wide text-blue-600">
-                  Pago {frequency}
+                  Pago {summary.frequency}
                 </p>
                 <p className="text-2xl font-bold text-blue-700 mt-1">
-                  {formatCurrency(parseFloat(result.paymentPerPeriod))}
+                  {formatCurrency(summary.paymentPerPeriod)}
                 </p>
               </div>
 
@@ -319,7 +346,7 @@ export default function LoanCalculator() {
                   Total a pagar
                 </p>
                 <p className="text-2xl font-bold text-gray-900 mt-1">
-                  {formatCurrency(parseFloat(result.totalToPay))}
+                  {formatCurrency(summary.totalToPay)}
                 </p>
               </div>
 
@@ -328,7 +355,7 @@ export default function LoanCalculator() {
                   Intereses totales
                 </p>
                 <p className="text-xl font-bold text-gray-900 mt-1">
-                  {formatCurrency(totalInterest)}
+                  {formatCurrency(summary.totalInterest)}
                 </p>
               </div>
 
@@ -337,9 +364,9 @@ export default function LoanCalculator() {
                   Número de cuotas
                 </p>
                 <p className="text-xl font-bold text-gray-900 mt-1">
-                  {paymentSchedule.length}{" "}
+                  {summary.installments}{" "}
                   <span className="text-sm font-medium text-gray-500">
-                    ({frequency})
+                    ({summary.frequency})
                   </span>
                 </p>
               </div>

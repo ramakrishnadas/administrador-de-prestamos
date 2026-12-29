@@ -1,34 +1,84 @@
-import { Cliente } from '@/app/lib/defintions';
-import { sql } from '@vercel/postgres'
-import { NextResponse } from 'next/server';
+import { Cliente } from "@/app/lib/defintions";
+import {
+  handleApiError,
+  parseJsonBody,
+  requireAuth,
+  sanitizeLink,
+} from "@/app/lib/server/apiUtils";
+import { sql } from "@vercel/postgres";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+
+const clienteSchema = z.object({
+  nombre_completo: z.string().trim().min(1, "El nombre completo es obligatorio"),
+  nro_telefono: z.string().trim().min(1, "El número de teléfono es obligatorio"),
+  direccion: z.string().optional().nullable(),
+  email: z.string().trim().email("Email inválido").optional().nullable().or(z.literal("")),
+  ocupacion: z.string().optional().nullable(),
+  domicilio_laboral: z.string().optional().nullable(),
+  link_comprobante: z.string().optional().nullable(),
+});
 
 export async function GET() {
-    try {
-        const data = await sql<Cliente>`
-            SELECT * FROM cliente;
-        `;
-        const result = data.rows;
-        return NextResponse.json(result);
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error fetching clientes'}, { status: 500});
-    }
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  try {
+    const data = await sql<Cliente>`
+      SELECT * FROM cliente ORDER BY id ASC;
+    `;
+    return NextResponse.json(data.rows);
+  } catch (error) {
+    return handleApiError(error, "Error fetching clientes");
+  }
 }
 
 export async function POST(request: Request) {
-    // Need to add data validation
-    try {
-        const { nombre_completo, nro_telefono, direccion, email, ocupacion, domicilio_laboral, link_comprobante } = await request.json();
-        
-        const data = await sql<Cliente>`
-            INSERT INTO cliente (nombre_completo, nro_telefono, direccion, email, ocupacion, domicilio_laboral, link_comprobante)
-            VALUES (${nombre_completo}, ${nro_telefono}, ${direccion}, ${email}, ${ocupacion}, ${domicilio_laboral}, ${link_comprobante})
-            RETURNING id, nombre_completo, nro_telefono, direccion, email, ocupacion, domicilio_laboral, link_comprobante;
-        `;
-        const result = data.rows;
-        return NextResponse.json(result[0], { status: 201 });
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error creating cliente' }, { status: 500 });
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  try {
+    const parsedBody = await parseJsonBody(request);
+    if (!parsedBody.ok) return parsedBody.response;
+
+    const validation = clienteSchema.safeParse(parsedBody.data);
+    if (!validation.success) {
+      return NextResponse.json(
+        { error: validation.error.issues[0]?.message || "Datos inválidos" },
+        { status: 400 }
+      );
     }
+
+    const {
+      nombre_completo,
+      nro_telefono,
+      direccion,
+      email,
+      ocupacion,
+      domicilio_laboral,
+      link_comprobante,
+    } = validation.data;
+
+    const safeLink =
+      link_comprobante && link_comprobante.trim() !== ""
+        ? sanitizeLink(link_comprobante)
+        : "";
+    if (safeLink === null) {
+      return NextResponse.json(
+        { error: "Enlace de comprobante inválido (debe usar http o https)" },
+        { status: 400 }
+      );
+    }
+
+    const normalizedEmail = email && email.trim() !== "" ? email.trim() : null;
+
+    const data = await sql<Cliente>`
+      INSERT INTO cliente (nombre_completo, nro_telefono, direccion, email, ocupacion, domicilio_laboral, link_comprobante)
+      VALUES (${nombre_completo}, ${nro_telefono}, ${direccion ?? ""}, ${normalizedEmail}, ${ocupacion ?? ""}, ${domicilio_laboral ?? ""}, ${safeLink})
+      RETURNING id, nombre_completo, nro_telefono, direccion, email, ocupacion, domicilio_laboral, link_comprobante;
+    `;
+    return NextResponse.json(data.rows[0], { status: 201 });
+  } catch (error) {
+    return handleApiError(error, "Error creating cliente");
+  }
 }

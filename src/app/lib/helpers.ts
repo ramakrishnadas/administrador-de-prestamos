@@ -1,304 +1,304 @@
-import { sql } from "@vercel/postgres";
-import { Aval, Cliente, CronogramaPagos, Intermediario, Inversionista, Pago, Prestamo, PrestamoInversionista, TipoPrestamo } from "./defintions";
-import { Frequency } from "./defintions";
+import {
+  Aval,
+  Cliente,
+  CronogramaPagos,
+  Frequency,
+  Intermediario,
+  Inversionista,
+  Pago,
+  PaymentScheduleRow,
+  Prestamo,
+  PrestamoInversionista,
+  TipoPrestamo,
+} from "./defintions";
 
-export const fetchClientes = async () => {
-    const res = await fetch('/api/cliente');
-    return res.json();
-};
-
-export const fetchInversionistas = async () => {
-    const res = await fetch('/api/inversionista');
-    return res.json();
-}
-
-export const fetchIntermediarios = async () => {
-    const res = await fetch('/api/intermediario');
-    return res.json();
-};
-
-export const fetchPagos = async () => {
-    const res = await fetch('/api/pago');
-    return res.json();
-}
-
-export const fetchPrestamos = async () => {
-    const res = await fetch('/api/prestamo');
-    return res.json();
-}
-
-export const fetchTiposPrestamo = async () => {
-    const res = await fetch('/api/tipo_prestamo');
-    return res.json();
-};
-
-export const fetchAvales = async () => {
-    const res = await fetch('/api/aval');
-    return res.json();
-};
-
-export async function fetchClienteById(id: string): Promise<Cliente | null> {
-    const res = await fetch(`/api/cliente/${id}`);
-  
-    if (res.status === 404) return null; // Return null for nonexistent clients
-    if (!res.ok) throw new Error("Error fetching cliente");
-  
-    return res.json();
-}
-
-export async function fetchPagosById(id: string): Promise<Pago[] | null> {
-    const res = await fetch(`/api/pago/${id}`);
-  
-    if (res.status === 404) return null; // Return null for nonexistent pagos
-    if (!res.ok) throw new Error("Error fetching pago");
-  
-    return res.json();
-}
-
-export async function fetchInversionistaById(id: string): Promise<Inversionista | null> {
-    const res = await fetch(`/api/inversionista/${id}`);
-  
-    if (res.status === 404) return null; // Return null for nonexistent inversionistas
-    if (!res.ok) throw new Error("Error fetching inversionista");
-  
-    return res.json();
-}
-
-export async function fetchIntermediarioById(id: string): Promise<Intermediario | null> {
-    const res = await fetch(`/api/intermediario/${id}`);
-  
-    if (res.status === 404) return null; // Return null for nonexistent intermediarios
-    if (!res.ok) throw new Error("Error fetching intermediario");
-  
-    return res.json();
-}
-
-export async function fetchTipoPrestamoById(id: string): Promise<TipoPrestamo | null> {
-    const res = await fetch(`/api/tipo_prestamo/${id}`);
-  
-    if (res.status === 404) return null; // Return null for nonexistent tipos de prestamo
-    if (!res.ok) throw new Error("Error fetching tipo prestamo");
-  
-    return res.json();
-}
-
-export async function fetchAvalById(id: string): Promise<Aval | null> {
-    const res = await fetch(`/api/aval/${id}`);
-  
-    if (res.status === 404) return null; // Return null for nonexistent tipos de prestamo
-    if (!res.ok) throw new Error("Error fetching aval");
-  
-    return res.json();
-}
-
-export async function fetchPrestamoById(id: string): Promise<Prestamo | null> {
-    const res = await fetch(`/api/prestamo/${id}`);
-  
-    if (res.status === 404) return null; // Return null for nonexistent prestamos
-    if (!res.ok) throw new Error("Error fetching prestamo");
-  
-    return res.json();
-}
-
-export async function fetchPrestamoInversionistasByPrestamoId(id: string): Promise<PrestamoInversionista[] | null> {
-    const res = await fetch(`/api/prestamo-inversionista/${id}`);
-  
-    if (res.status === 404) return null; // Return null for nonexistent prestamos
-    if (!res.ok) throw new Error("Error fetching prestamo-inversionista");
-  
-    return res.json();
-}
-
-export async function fetchCronogramaById(id_prestamo: string): Promise<CronogramaPagos[] | null> {
-    const res = await fetch(`/api/cronograma-pagos/${id_prestamo}`);
-  
-    if (res.status === 404) return null; // Return null for nonexistent tipos de prestamo
-    if (!res.ok) throw new Error("Error fetching cronograma de pagos");
-  
-    return res.json();
-}
-
-export function formatDateString(dateInput: string | Date | null | undefined): string {
-    if (!dateInput) return "";
-    
-    // If it's a Date object, convert to ISO string
-    const str = dateInput instanceof Date ? dateInput.toISOString() : dateInput.toString();
-    
-    // Check if it starts with standard YYYY-MM-DD pattern to parse without timezone shifting
-    const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (match) {
-        const [_, year, month, day] = match;
-        return `${day}/${month}/${year}`;
-    }
-    
-    // Fallback parsing via UTC components
-    const date = new Date(str);
-    if (isNaN(date.getTime())) return "";
-    const day = String(date.getUTCDate()).padStart(2, '0');
-    const month = String(date.getUTCMonth() + 1).padStart(2, '0');
-    const year = date.getUTCFullYear();
-    return `${day}/${month}/${year}`;
-}
-
-export function formatDate(fecha: Date) {
-    return formatDateString(fecha);
-}
-
-export function getDaysBetweenDateStrings(dateStr1: string, dateStr2: string): number {
-    // Parse the formatted strings back to Date objects
-    const parseFormattedDate = (dateStr: string): Date => {
-        const [day, month, year] = dateStr.split('/').map(Number);
-        return new Date(year, month - 1, day);
-    };
-
-    const date1 = parseFormattedDate(dateStr1);
-    const date2 = parseFormattedDate(dateStr2);
-    
-    // Calculate difference in milliseconds and convert to days
-    const diffMs = date2.getTime() - date1.getTime();
-    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-    
-    return diffDays;
-}
-
-export async function getLastPaymentDate(id: number) {
-    const res = await fetch('/api/pago');
-    const pagosJSON: Pago[] = await res.json();
-
-    const paymentsPrestamo = pagosJSON.filter( pago => pago.id_prestamo === id);
-
-    const latestPayment = paymentsPrestamo.sort((a, b) =>
-        new Date(b.fecha).getTime() - new Date(a.fecha).getTime()
-    )[0];
-
-    return latestPayment?.fecha || null;
-}
-
-export function calcularProximaFechaRecurrente(
-  fechaBase: Date, 
-  diaMesDeseado: number
-): Date {
-  // Validar que el día deseado esté en rango válido
-  if (diaMesDeseado < 1 || diaMesDeseado > 31) {
-    throw new Error('El día deseado debe estar entre 1 y 31');
+async function fetchJson<T>(url: string, fallbackError: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    const message =
+      body && typeof body === "object" && "error" in body
+        ? String((body as { error?: unknown }).error)
+        : fallbackError;
+    throw new Error(message || fallbackError);
   }
+  return res.json() as Promise<T>;
+}
 
-  // Crear una nueva fecha usando el constructor local
-  const fechaCalculada = new Date(
-    fechaBase.getFullYear(),
-    fechaBase.getMonth(),
-    fechaBase.getDate()
+async function fetchJsonOrNull<T>(
+  url: string,
+  fallbackError: string
+): Promise<T | null> {
+  const res = await fetch(url);
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    const message =
+      body && typeof body === "object" && "error" in body
+        ? String((body as { error?: unknown }).error)
+        : fallbackError;
+    throw new Error(message || fallbackError);
+  }
+  return res.json() as Promise<T>;
+}
+
+export const fetchClientes = (): Promise<Cliente[]> =>
+  fetchJson<Cliente[]>("/api/cliente", "Error al obtener clientes");
+
+export const fetchInversionistas = (): Promise<Inversionista[]> =>
+  fetchJson<Inversionista[]>(
+    "/api/inversionista",
+    "Error al obtener inversionistas"
   );
-  
-  const mes = fechaCalculada.getMonth();
-  
-  // Obtener el último día del mes actual
-  const ultimoDiaDelMes = getUltimoDiaDelMes(fechaCalculada);
-  
-  // Ajustar el día si es mayor al último día del mes
-  const diaAjustado = Math.min(diaMesDeseado, ultimoDiaDelMes);
-  
-  // Establecer la fecha calculada con el día ajustado
-  fechaCalculada.setDate(diaAjustado);
-  
-  // Si la fecha calculada es anterior a la fecha base, avanzar al próximo mes
-  if (fechaCalculada < fechaBase) {
-    fechaCalculada.setMonth(mes + 1);
-    
-    // Recalcular para el nuevo mes por si el día deseado no existe
-    const nuevoUltimoDia = getUltimoDiaDelMes(fechaCalculada);
-    const nuevoDiaAjustado = Math.min(diaMesDeseado, nuevoUltimoDia);
-    
-    fechaCalculada.setDate(nuevoDiaAjustado);
+
+export const fetchIntermediarios = (): Promise<Intermediario[]> =>
+  fetchJson<Intermediario[]>(
+    "/api/intermediario",
+    "Error al obtener intermediarios"
+  );
+
+export const fetchPagos = (): Promise<Pago[]> =>
+  fetchJson<Pago[]>("/api/pago", "Error al obtener pagos");
+
+export const fetchPrestamos = (): Promise<Prestamo[]> =>
+  fetchJson<Prestamo[]>("/api/prestamo", "Error al obtener préstamos");
+
+export const fetchTiposPrestamo = (): Promise<TipoPrestamo[]> =>
+  fetchJson<TipoPrestamo[]>(
+    "/api/tipo_prestamo",
+    "Error al obtener tipos de préstamo"
+  );
+
+export const fetchAvales = (): Promise<Aval[]> =>
+  fetchJson<Aval[]>("/api/aval", "Error al obtener avales");
+
+export const fetchClienteById = (id: string): Promise<Cliente | null> =>
+  fetchJsonOrNull<Cliente>(`/api/cliente/${id}`, "Error al obtener cliente");
+
+export const fetchPagosById = (id: string): Promise<Pago[] | null> =>
+  fetchJsonOrNull<Pago[]>(`/api/pago/${id}`, "Error al obtener pagos");
+
+export const fetchInversionistaById = (
+  id: string
+): Promise<Inversionista | null> =>
+  fetchJsonOrNull<Inversionista>(
+    `/api/inversionista/${id}`,
+    "Error al obtener inversionista"
+  );
+
+export const fetchIntermediarioById = (
+  id: string
+): Promise<Intermediario | null> =>
+  fetchJsonOrNull<Intermediario>(
+    `/api/intermediario/${id}`,
+    "Error al obtener intermediario"
+  );
+
+export const fetchTipoPrestamoById = (
+  id: string
+): Promise<TipoPrestamo | null> =>
+  fetchJsonOrNull<TipoPrestamo>(
+    `/api/tipo_prestamo/${id}`,
+    "Error al obtener tipo de préstamo"
+  );
+
+export const fetchAvalById = (id: string): Promise<Aval | null> =>
+  fetchJsonOrNull<Aval>(`/api/aval/${id}`, "Error al obtener aval");
+
+export const fetchPrestamoById = (id: string): Promise<Prestamo | null> =>
+  fetchJsonOrNull<Prestamo>(`/api/prestamo/${id}`, "Error al obtener préstamo");
+
+export const fetchPrestamoInversionistasByPrestamoId = (
+  id: string
+): Promise<PrestamoInversionista[] | null> =>
+  fetchJsonOrNull<PrestamoInversionista[]>(
+    `/api/prestamo-inversionista/${id}`,
+    "Error al obtener inversionistas del préstamo"
+  );
+
+export const fetchCronogramaById = (
+  id_prestamo: string
+): Promise<CronogramaPagos[] | null> =>
+  fetchJsonOrNull<CronogramaPagos[]>(
+    `/api/cronograma-pagos/${id_prestamo}`,
+    "Error al obtener cronograma de pagos"
+  );
+
+export function formatDateString(
+  dateInput: string | Date | null | undefined
+): string {
+  if (!dateInput) return "";
+
+  const str =
+    dateInput instanceof Date
+      ? dateInput.toISOString()
+      : dateInput.toString();
+
+  const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    const [, year, month, day] = match;
+    return `${day}/${month}/${year}`;
   }
-  
-  return fechaCalculada;
+
+  const date = new Date(str);
+  if (isNaN(date.getTime())) return "";
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const year = date.getUTCFullYear();
+  return `${day}/${month}/${year}`;
 }
 
-function getUltimoDiaDelMes(fecha: Date): number {
-  // Usar constructor local para evitar problemas de timezone
-  return new Date(fecha.getFullYear(), fecha.getMonth() + 1, 0).getDate();
+export function formatDateInput(
+  dateInput: string | Date | null | undefined
+): string {
+  if (!dateInput) return "";
+
+  const str =
+    dateInput instanceof Date
+      ? dateInput.toISOString()
+      : dateInput.toString();
+
+  const match = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return `${match[1]}-${match[2]}-${match[3]}`;
+  }
+
+  const date = new Date(str);
+  if (isNaN(date.getTime())) return "";
+  const year = date.getUTCFullYear();
+  const month = String(date.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(date.getUTCDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+export function formatDate(fecha: Date): string {
+  return formatDateString(fecha);
+}
+
+export function getDaysBetweenDateStrings(
+  dateStr1: string,
+  dateStr2: string
+): number {
+  const parseFormattedDate = (dateStr: string): number => {
+    const parts = dateStr.split("/").map(Number);
+    if (parts.length !== 3 || parts.some((n) => isNaN(n))) return NaN;
+    const [day, month, year] = parts;
+    return Date.UTC(year, month - 1, day);
+  };
+
+  const utc1 = parseFormattedDate(dateStr1);
+  const utc2 = parseFormattedDate(dateStr2);
+  if (isNaN(utc1) || isNaN(utc2)) return 0;
+
+  return Math.round((utc2 - utc1) / (1000 * 60 * 60 * 24));
+}
+
+export async function getLastPaymentDate(
+  id: number
+): Promise<string | Date | null> {
+  const pagos = await fetchPagosById(String(id));
+  if (!pagos || pagos.length === 0) return null;
+
+  const latestPayment = [...pagos].sort(
+    (a, b) => new Date(b.fecha).getTime() - new Date(a.fecha).getTime()
+  )[0];
+
+  return latestPayment?.fecha || null;
+}
+
+function formatDateForDB(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function addRecurringPeriod(
+  startYear: number,
+  startMonth: number,
+  startDay: number,
+  frequency: Frequency,
+  step: number
+): string {
+  if (frequency === "mensual") {
+    const totalMonths = startMonth + step;
+    const year = startYear + Math.floor(totalMonths / 12);
+    const month = totalMonths % 12;
+    const lastDayOfMonth = new Date(year, month + 1, 0).getDate();
+    const day = Math.min(startDay, lastDayOfMonth);
+    return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  const daysPerPeriod = frequency === "semanal" ? 7 : 15;
+  const date = new Date(startYear, startMonth, startDay, 12, 0, 0);
+  date.setDate(startDay + daysPerPeriod * step);
+  return formatDateForDB(date);
 }
 
 export function generateAmortizationSchedule(
   principal: number,
   annualInterestRate: number,
   totalPayments: number,
-  frequency: Frequency,
+  frequency: Frequency | string,
   startDate: Date
-) {
-  const diaPagoFijo = startDate.getDate();
-
-  // 1. Calcular la tasa periódica según la frecuencia - FORMA CORRECTA
-  let periodicRate: number;
-  
-  switch (frequency) {
-    case 'mensual':
-      periodicRate = (annualInterestRate / 100) / 12;
-      break;
-    case 'quincenal':
-      periodicRate = (annualInterestRate / 100) / 24;
-      break;
-    case 'semanal':
-      periodicRate = (annualInterestRate / 100) / 52;
-      break;
-    default:
-      periodicRate = (annualInterestRate / 100) / 12; // default mensual
+): PaymentScheduleRow[] {
+  const n = Math.floor(Number(totalPayments));
+  if (isNaN(principal) || principal <= 0 || isNaN(n) || n <= 0) {
+    return [];
   }
 
-  // 2. Calcular el pago periódico exacto
-  const paymentExact = principal * 
-    (periodicRate * Math.pow(1 + periodicRate, totalPayments)) / 
-    (Math.pow(1 + periodicRate, totalPayments) - 1);
+  const normalizedFreq = String(frequency || "mensual").toLowerCase() as Frequency;
+  const periodsPerYear =
+    normalizedFreq === "semanal"
+      ? 52
+      : normalizedFreq === "quincenal"
+      ? 24
+      : 12;
 
-  // 3. Usar números enteros (centavos) para precisión
+  const safeRate = isNaN(annualInterestRate) || annualInterestRate < 0 ? 0 : annualInterestRate;
+  const periodicRate = safeRate / 100 / periodsPerYear;
+
+  const paymentExact =
+    periodicRate === 0
+      ? principal / n
+      : (principal * (periodicRate * Math.pow(1 + periodicRate, n))) /
+        (Math.pow(1 + periodicRate, n) - 1);
+
   let balanceCents = Math.round(principal * 100);
   const paymentCents = Math.round(paymentExact * 100);
-  const schedule = [];
+  const schedule: PaymentScheduleRow[] = [];
 
-  // 4. Calcular el pago total en centavos para verificación
-  let totalPrincipalCents = 0;
-  let totalInterestCents = 0;
+  const startYear = startDate.getFullYear();
+  const startMonth = startDate.getMonth();
+  const startDay = startDate.getDate();
 
-  for (let i = 1; i <= totalPayments; i++) {
-    // Calcular en centavos para precisión
-    const interestCents = Math.round(balanceCents * periodicRate);
-    let principalCents = paymentCents - interestCents;
+  for (let i = 1; i <= n; i++) {
+    const interestCents =
+      periodicRate === 0 ? 0 : Math.round(balanceCents * periodicRate);
+    let principalCents =
+      i === n
+        ? balanceCents
+        : Math.min(Math.max(0, paymentCents - interestCents), balanceCents);
     let remainingBalanceCents = balanceCents - principalCents;
 
-    // Ajustar última cuota para que el balance sea exactamente 0
-    if (i === totalPayments) {
-      principalCents = balanceCents; // Usar el balance exacto
-      remainingBalanceCents = 0; // Forzar a cero
+    if (i === n) {
+      principalCents = balanceCents;
+      remainingBalanceCents = 0;
     }
 
-    // Acumular para verificación
-    totalPrincipalCents += principalCents;
-    totalInterestCents += interestCents;
-
-    // Convertir de centavos a dólares
     const balance = balanceCents / 100;
     const interestPayment = interestCents / 100;
     const principalPayment = principalCents / 100;
     const remainingBalance = remainingBalanceCents / 100;
-    const payment = principalPayment + interestPayment;
+    const payment = (principalCents + interestCents) / 100;
 
-    // Calcular fecha
-    let paymentDate;
-    if (frequency === 'mensual') {
-      const fechaBase = new Date(startDate);
-      fechaBase.setMonth(startDate.getMonth() + i - 1);
-      paymentDate = calcularProximaFechaRecurrente(fechaBase, diaPagoFijo);
-    } else {
-      const daysPerPeriod: Record<Frequency, number> = {
-        semanal: 7,
-        quincenal: 15,
-        mensual: 30
-      };
-      const daysToAdd = daysPerPeriod[frequency] * i;
-      paymentDate = new Date(startDate);
-      paymentDate.setDate(startDate.getDate() + daysToAdd);
-    }
+    const fechaLimite = addRecurringPeriod(
+      startYear,
+      startMonth,
+      startDay,
+      normalizedFreq,
+      i
+    );
 
     schedule.push({
       numero_cuota: i,
@@ -307,32 +307,10 @@ export function generateAmortizationSchedule(
       pago_interes: interestPayment.toFixed(2),
       monto_cuota: payment.toFixed(2),
       saldo_capital_final: remainingBalance.toFixed(2),
-      fecha_limite: paymentDate.toISOString().split('T')[0],
+      fecha_limite: fechaLimite,
     });
 
     balanceCents = remainingBalanceCents;
-  }
-
-  // 5. Verificación final de que todo cuadre
-  const totalPaidCents = totalPrincipalCents + totalInterestCents;
-  const totalExpectedCents = paymentCents * totalPayments;
-  const discrepancyCents = totalPaidCents - totalExpectedCents;
-
-  if (Math.abs(discrepancyCents) > 1) {
-    console.warn(`⚠️ Discrepancia de ${discrepancyCents/100} centavos detectada`);
-  }
-
-  // 6. Ajuste final para asegurar que la última cuota tenga balance 0
-  if (schedule.length > 0) {
-    const lastPayment = schedule[schedule.length - 1];
-    if (parseFloat(lastPayment.saldo_capital_final) !== 0) {
-      schedule[schedule.length - 1] = {
-        ...lastPayment,
-        saldo_capital_final: "0.00",
-        pago_capital: (parseFloat(lastPayment.pago_capital) + parseFloat(lastPayment.saldo_capital_final)).toFixed(2),
-        monto_cuota: (parseFloat(lastPayment.monto_cuota) + parseFloat(lastPayment.saldo_capital_final)).toFixed(2)
-      };
-    }
   }
 
   return schedule;
@@ -342,240 +320,59 @@ export function generateReditosSchedule(
   principal: number,
   monthlyInterestRate: number,
   numberOfPeriodsToProject: number,
-  frequency: Frequency,
+  frequency: Frequency | string,
   startDate: Date
-) {
-  const periodicRate = monthlyInterestRate / 100;
-  const schedule = [];
-  
-  // Extract just the date components in local timezone
+): PaymentScheduleRow[] {
+  const periods = Math.floor(Number(numberOfPeriodsToProject));
+  if (isNaN(principal) || principal <= 0 || isNaN(periods) || periods <= 0) {
+    return [];
+  }
+
+  const normalizedFreq = String(frequency || "mensual").toLowerCase();
+  if (
+    normalizedFreq !== "mensual" &&
+    normalizedFreq !== "quincenal" &&
+    normalizedFreq !== "semanal"
+  ) {
+    throw new Error(`Unknown frequency: ${frequency}`);
+  }
+
+  const safeRate =
+    isNaN(monthlyInterestRate) || monthlyInterestRate < 0
+      ? 0
+      : monthlyInterestRate;
+  const periodicRate = safeRate / 100;
+  const schedule: PaymentScheduleRow[] = [];
+
   const startYear = startDate.getFullYear();
   const startMonth = startDate.getMonth();
   const startDay = startDate.getDate();
-  
-  // console.log('Starting date:', `${startYear}-${String(startMonth + 1).padStart(2, '0')}-${String(startDay).padStart(2, '0')}`);
-  
-  for (let i = 1; i <= numberOfPeriodsToProject; i++) {
+
+  for (let i = 1; i <= periods; i++) {
     const interestPayment = parseFloat((principal * periodicRate).toFixed(2));
-    
-    let year: number, month: number, day: number;
-    
-    if (frequency === 'mensual') {
-      // Add months manually
-      const totalMonths = startMonth + i;
-      year = startYear + Math.floor(totalMonths / 12);
-      month = totalMonths % 12;
-      
-      // Calculate the day, handling month boundaries
-      const lastDayOfMonth = new Date(year, month + 1, 0).getDate();
-      day = Math.min(startDay, lastDayOfMonth);
-      
-    } else if (frequency === 'quincenal') {
-      // Add 15 days
-      const date = new Date(startYear, startMonth, startDay);
-      date.setDate(startDay + (15 * i));
-      year = date.getFullYear();
-      month = date.getMonth();
-      day = date.getDate();
-      
-    } else if (frequency === 'semanal') {
-      // Add 7 days
-      const date = new Date(startYear, startMonth, startDay);
-      date.setDate(startDay + (7 * i));
-      year = date.getFullYear();
-      month = date.getMonth();
-      day = date.getDate();
-      
-    } else {
-      throw new Error(`Unknown frequency: ${frequency}`);
-    }
-    
-    // Format as YYYY-MM-DD
-    const formattedDate = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    
-    console.log(`Period ${i}:`, formattedDate);
-    
+    const formattedDate = addRecurringPeriod(
+      startYear,
+      startMonth,
+      startDay,
+      normalizedFreq,
+      i
+    );
+
     schedule.push({
       numero_cuota: i,
       saldo_capital_inicial: principal.toFixed(2),
-      pago_capital: '0.00',
+      pago_capital: "0.00",
       pago_interes: interestPayment.toFixed(2),
       monto_cuota: interestPayment.toFixed(2),
       saldo_capital_final: principal.toFixed(2),
       fecha_limite: formattedDate,
     });
   }
-  
+
   return schedule;
 }
 
-// Helper function to format date as YYYY-MM-DD for database
-function formatDateForDB(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
 export function toTitleCaseWord(word: string): string {
-  if (!word) return word; // handle empty string
+  if (!word) return word;
   return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
-}
-
-export async function updateReditosFutureSchedule(id_prestamo: number) {
-  try {
-    // 1. Obtener información completa del préstamo
-    const datosPrestamo = await sql`
-      SELECT saldo, tasa_interes, periodicidad, fecha_inicio 
-      FROM prestamo WHERE id = ${id_prestamo};
-    `;
-    const { saldo: nuevoSaldo, tasa_interes, periodicidad, fecha_inicio } = datosPrestamo.rows[0];
-
-     console.log('updateReditosFutureSchedule - fecha_inicio from DB:', {
-      fecha_inicio,
-      type: typeof fecha_inicio,
-      parsed: new Date(fecha_inicio).toString()
-    });
-
-    // 2. Obtener todas las cuotas pendientes
-    const pendingSchedules = await sql`
-      SELECT id, fecha_limite, numero_cuota
-      FROM cronograma_pagos 
-      WHERE id_prestamo = ${id_prestamo} AND estado = 'pendiente'
-      ORDER BY fecha_limite ASC;
-    `;
-
-    const nuevoSaldoNum = parseFloat(nuevoSaldo);
-    const nuevoInteres = parseFloat((nuevoSaldo * tasa_interes).toFixed(2));
-
-    // 3. Si hay cuotas pendientes, actualizarlas
-    if (pendingSchedules.rows.length > 0) {
-      for (const schedule of pendingSchedules.rows) {
-        await sql`
-          UPDATE cronograma_pagos 
-          SET 
-            saldo_capital_inicial = ${nuevoSaldoNum},
-            pago_interes = ${nuevoInteres},
-            monto_cuota = ${nuevoInteres},
-            saldo_capital_final = ${nuevoSaldo}
-          WHERE id = ${schedule.id};
-        `;
-      }
-    } else {
-      // 4. ✅ SI NO HAY CUOTAS PENDIENTES, CREAR NUEVAS
-      await createNewReditosSchedules(id_prestamo, nuevoSaldoNum, tasa_interes, periodicidad, fecha_inicio);
-    }
-
-  } catch (error) {
-    console.error('Error updating Réditos future schedule:', error);
-    throw error;
-  }
-}
-
-async function createNewReditosSchedules(
-  id_prestamo: number, 
-  nuevoSaldo: number, 
-  tasa_interes: number, 
-  periodicidad: Frequency,
-  nuevaFechaInicio: string | Date // Accept both string and Date
-) {
-  try {
-    let startDate: Date;
-
-    // Handle different input types
-    if (nuevaFechaInicio instanceof Date) {
-      startDate = nuevaFechaInicio;
-    } else {
-      // If it's a string, parse it
-      startDate = new Date(nuevaFechaInicio);
-    }
-
-    // Better validation
-    if (isNaN(startDate.getTime())) {
-      console.error('Invalid start date received:', {
-        input: nuevaFechaInicio,
-        type: typeof nuevaFechaInicio,
-        parsed: startDate
-      });
-      throw new Error(`Invalid start date: ${String(nuevaFechaInicio)}`);
-    }
-
-    console.log('Creating new schedules with:', {
-      startDate: startDate.toString(),
-      startDateISO: startDate.toISOString(),
-      localDate: formatDateForDB(startDate)
-    });
-
-    // 1. Obtener la última cuota para saber el próximo número
-    const lastSchedule = await sql`
-      SELECT numero_cuota, fecha_limite
-      FROM cronograma_pagos 
-      WHERE id_prestamo = ${id_prestamo}
-      ORDER BY numero_cuota DESC
-      LIMIT 1;
-    `;
-
-    const nextCuotaNumber = lastSchedule.rows.length > 0 
-      ? lastSchedule.rows[0].numero_cuota + 1 
-      : 1;
-
-    // Use the last payment date as start date if available, otherwise use loan start date
-    let effectiveStartDate = startDate;
-    if (lastSchedule.rows.length > 0 && lastSchedule.rows[0].fecha_limite) {
-      const lastDate = new Date(lastSchedule.rows[0].fecha_limite);
-      if (!isNaN(lastDate.getTime())) {
-        effectiveStartDate = lastDate;
-      }
-    }
-
-    console.log('Generating new Réditos schedules with:', {
-      effectiveStartDate: effectiveStartDate.toString(),
-      balance: nuevoSaldo,
-      rate: tasa_interes,
-      frequency: periodicidad
-    });
-
-    // 2. Generar el nuevo cronograma usando la función existente
-    const newSchedules = generateReditosSchedule(
-      nuevoSaldo,
-      tasa_interes * 100,
-      6, // Proyectar 6 periodos
-      periodicidad,
-      effectiveStartDate
-    );
-
-    // 3. Ajustar los números de cuota y preparar para inserción
-    const schedulesToInsert = newSchedules.map((schedule, index) => ({
-      id_prestamo: id_prestamo,
-      numero_cuota: nextCuotaNumber + index,
-      fecha_limite: schedule.fecha_limite,
-      saldo_capital_inicial: parseFloat(schedule.saldo_capital_inicial),
-      pago_capital: parseFloat(schedule.pago_capital),
-      pago_interes: parseFloat(schedule.pago_interes),
-      monto_cuota: parseFloat(schedule.monto_cuota),
-      saldo_capital_final: parseFloat(schedule.saldo_capital_final),
-      estado: 'pendiente'
-    }));
-
-    // 4. Insertar todas las nuevas cuotas en lote
-    for (const schedule of schedulesToInsert) {
-      await sql`
-        INSERT INTO cronograma_pagos (
-          id_prestamo, numero_cuota, fecha_limite, 
-          saldo_capital_inicial, pago_capital, pago_interes,
-          monto_cuota, saldo_capital_final, estado
-        ) VALUES (
-          ${schedule.id_prestamo}, ${schedule.numero_cuota}, ${schedule.fecha_limite},
-          ${schedule.saldo_capital_inicial}, ${schedule.pago_capital}, ${schedule.pago_interes},
-          ${schedule.monto_cuota}, ${schedule.saldo_capital_final}, ${schedule.estado}
-        );
-      `;
-    }
-
-    console.log(`Successfully created ${schedulesToInsert.length} new Réditos schedules`);
-
-  } catch (error) {
-    console.error('Error creando nuevo cronograma de Réditos:', error);
-    throw error;
-  }
 }

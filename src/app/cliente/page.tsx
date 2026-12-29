@@ -6,6 +6,7 @@ import DataTable from "react-data-table-component";
 import React from "react";
 import { fetchClientes } from "../lib/helpers";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
 import {
   dataTableCustomStyles,
@@ -15,6 +16,7 @@ import {
 } from "../lib/tableStyles";
 
 export default function ClientesPage() {
+  const router = useRouter();
   const [filterText, setFilterText] = React.useState('');
   const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
 
@@ -25,7 +27,7 @@ export default function ClientesPage() {
     }
   };
 
-  const { data: clientes, isLoading } = useQuery({ queryKey: ["cliente"], queryFn: fetchClientes });
+  const { data: clientes, isLoading, isError, refetch } = useQuery({ queryKey: ["cliente"], queryFn: fetchClientes });
 
   if (isLoading)
     return (
@@ -34,19 +36,82 @@ export default function ClientesPage() {
       </div>
     );
 
+  if (isError)
+    return (
+      <div className="max-w-7xl mx-auto">
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center space-y-3">
+          <p className="text-sm font-medium text-red-700">Error al cargar los clientes.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+
+  const clienteTableStyles = {
+    ...dataTableCustomStyles,
+    headCells: {
+      style: {
+        ...dataTableCustomStyles.headCells?.style,
+        paddingLeft: "12px",
+        paddingRight: "12px",
+      },
+    },
+    cells: {
+      style: {
+        ...dataTableCustomStyles.cells?.style,
+        paddingLeft: "12px",
+        paddingRight: "12px",
+      },
+    },
+  };
+
   const columns = [
-    { name: 'ID', selector: (row: Cliente) => row.id, width: "75px", id: "id" },
-    { name: 'Nombre Completo', selector: (row: Cliente) => row.nombre_completo, sortable: true, grow: 2 },
-    { name: 'Nro. de Teléfono', selector: (row: Cliente) => row.nro_telefono },
-    { name: 'Dirección', selector: (row: Cliente) => row.direccion, wrap: true, grow: 2 },
-    { name: 'Email', selector: (row: Cliente) => row.email, grow: 2 },
-    { name: 'Ocupación', selector: (row: Cliente) => row.ocupacion, sortable: true },
-    { name: 'Domicilio Laboral', selector: (row: Cliente) => row.domicilio_laboral, wrap: true, grow: 2 },
-    { name: 'Enlace de Comprobante', selector: (row: Cliente) => row.link_comprobante, grow: 2, wrap: true },
+    { name: 'ID', selector: (row: Cliente) => row.id, minWidth: "60px", width: "60px", id: "id" },
+    {
+      name: 'Nombre Completo',
+      selector: (row: Cliente) => row.nombre_completo,
+      sortable: true,
+      minWidth: "180px",
+      grow: 2,
+      wrap: true,
+    },
+    {
+      name: 'Teléfono',
+      selector: (row: Cliente) => row.nro_telefono,
+      minWidth: "140px",
+      wrap: true,
+    },
+    {
+      name: 'Email',
+      selector: (row: Cliente) => row.email ?? "",
+      minWidth: "210px",
+      grow: 2,
+      wrap: true,
+    },
+    {
+      name: 'Ocupación',
+      selector: (row: Cliente) => row.ocupacion,
+      sortable: true,
+      minWidth: "145px",
+      grow: 1,
+      wrap: true,
+    },
+    {
+      name: 'Dirección',
+      selector: (row: Cliente) => row.direccion,
+      minWidth: "180px",
+      grow: 2,
+      wrap: true,
+    },
     {
       name: '',
-      minWidth: "100px",
-      width: "100px",
+      minWidth: "96px",
+      width: "96px",
       cell: (row: Cliente) => (
         <Link
           href={`/cliente/${row.id}/editar`}
@@ -102,9 +167,9 @@ export default function ClientesPage() {
           paginationPerPage={DEFAULT_ROWS_PER_PAGE}
           paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
           paginationComponentOptions={paginationComponentOptions}
-          customStyles={dataTableCustomStyles}
+          customStyles={clienteTableStyles}
           persistTableHead
-          onRowClicked={(row) => (window.location.href = `/cliente/${row.id}`)}
+          onRowClicked={(row) => router.push(`/cliente/${row.id}`)}
           highlightOnHover
           pointerOnHover
           striped

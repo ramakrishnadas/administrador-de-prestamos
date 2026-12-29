@@ -6,6 +6,7 @@ import DataTable from "react-data-table-component";
 import React from "react";
 import { fetchIntermediarios } from "../lib/helpers";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
 import {
   dataTableCustomStyles,
@@ -15,6 +16,7 @@ import {
 } from "../lib/tableStyles";
 
 export default function IntermediariosPage() {
+  const router = useRouter();
   const [filterText, setFilterText] = React.useState('');
   const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
 
@@ -25,7 +27,7 @@ export default function IntermediariosPage() {
     }
   };
 
-  const { data: intermediarios, isLoading } = useQuery({ queryKey: ["intermediario"], queryFn: fetchIntermediarios });
+  const { data: intermediarios, isLoading, isError, refetch } = useQuery({ queryKey: ["intermediario"], queryFn: fetchIntermediarios });
 
   if (isLoading)
     return (
@@ -34,11 +36,27 @@ export default function IntermediariosPage() {
       </div>
     );
 
+  if (isError)
+    return (
+      <div className="max-w-7xl mx-auto">
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center space-y-3">
+          <p className="text-sm font-medium text-red-700">Error al cargar los intermediarios.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+
   const columns = [
-    { name: 'ID', selector: (row: Intermediario) => row.id, width: "75px" },
+    { name: 'ID', selector: (row: Intermediario) => row.id, width: "75px", id: "id" },
     { name: 'Nombre Completo', selector: (row: Intermediario) => row.nombre_completo, sortable: true, grow: 2 },
     { name: 'Nro. de Teléfono', selector: (row: Intermediario) => row.nro_telefono },
-    { name: 'Email', selector: (row: Intermediario) => row.email, grow: 2 },
+    { name: 'Email', selector: (row: Intermediario) => row.email ?? "", grow: 2 },
     {
       name: '',
       minWidth: "100px",
@@ -100,10 +118,12 @@ export default function IntermediariosPage() {
           paginationComponentOptions={paginationComponentOptions}
           customStyles={dataTableCustomStyles}
           persistTableHead
-          onRowClicked={(row) => (window.location.href = `/intermediario/${row.id}`)}
+          onRowClicked={(row) => router.push(`/intermediario/${row.id}`)}
           highlightOnHover
           pointerOnHover
           striped
+          defaultSortFieldId="id"
+          defaultSortAsc={true}
           noDataComponent={<div className="py-8 text-sm text-gray-500">No hay intermediarios para mostrar.</div>}
         />
       </div>

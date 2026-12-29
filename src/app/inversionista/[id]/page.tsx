@@ -1,44 +1,99 @@
 "use client";
 
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import { Inversionista } from "@/app/lib/defintions";
-import { fetchInversionistaById } from "@/app/lib/helpers";
+import Link from "next/link";
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { fetchInversionistaById, formatDateString } from "@/app/lib/helpers";
 
 export default function InversionistaViewPage() {
   const { id } = useParams();
+  const inversionistaId =
+    typeof id === "string" ? id : Array.isArray(id) ? id[0] : "";
   const router = useRouter();
-  const [inversionista, setInversionista] = useState<Inversionista | null | "not_found">(null);
-  const [showModal, setShowModal] = useState(false);
-  const [success, setSuccess] = useState<string | null>(null); // Success state
+  const queryClient = useQueryClient();
 
-  useEffect(() => {
-    if (typeof id === "string") {
-      fetchInversionistaById(id)
-        .then((data) => setInversionista(data ?? "not_found"))
-        .catch(() => setInversionista("not_found"));
-    }
-  }, [id]);
+  const [showModal, setShowModal] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  const {
+    data: inversionista,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: ["inversionista", inversionistaId],
+    queryFn: () => fetchInversionistaById(inversionistaId),
+    enabled: !!inversionistaId,
+  });
 
   async function deleteInversionista() {
+    if (!inversionistaId) return;
+    setDeleting(true);
+    setDeleteError(null);
     try {
-      const res = await fetch(`/api/inversionista/${id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Error al eliminar inversionista");
+      const res = await fetch(`/api/inversionista/${inversionistaId}`, {
+        method: "DELETE",
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.error || "Error al eliminar inversionista");
+      }
 
-      setSuccess("Inversionista eliminado exitosamente."); // Set success message
-      setTimeout(() => router.push("/inversionista"), 1500); // Delay redirect to show message
+      await queryClient.invalidateQueries({ queryKey: ["inversionista"] });
+      setSuccess("Inversionista eliminado exitosamente.");
+      setTimeout(() => router.push("/inversionista"), 1200);
     } catch (error) {
-      console.error(error);
+      setDeleteError(
+        error instanceof Error
+          ? error.message
+          : "Error al eliminar inversionista"
+      );
+    } finally {
+      setDeleting(false);
     }
   }
 
-  if (inversionista === "not_found") {
+  if (isLoading) {
     return (
-      <div className="text-center mt-10">
-        <h1 className="text-3xl font-bold text-red-600">404 - Inversionista no encontrado</h1>
-        <p className="text-gray-700 mt-2">El inversionista que estás buscando no existe o fue eliminado.</p>
+      <div className="flex items-center justify-center min-h-[60vh]">
+        <p className="text-base font-medium text-gray-500">Cargando...</p>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="max-w-md mx-auto mt-12 bg-red-50 border border-red-200 rounded-2xl p-6 text-center space-y-3">
+        <p className="text-sm font-medium text-red-700">
+          Error al cargar los datos del inversionista.
+        </p>
         <button
-          className="mt-4 bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-700 cursor-pointer"
+          type="button"
+          onClick={() => refetch()}
+          className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors cursor-pointer"
+        >
+          Reintentar
+        </button>
+      </div>
+    );
+  }
+
+  if (!inversionista) {
+    return (
+      <div className="text-center mt-12 max-w-md mx-auto bg-white p-8 rounded-2xl shadow-sm border border-gray-200/80">
+        <h1 className="text-3xl font-extrabold text-red-600">404</h1>
+        <h2 className="text-xl font-bold text-gray-900 mt-2">
+          Inversionista no encontrado
+        </h2>
+        <p className="text-sm text-gray-500 mt-2">
+          El inversionista que estás buscando no existe o fue eliminado.
+        </p>
+        <button
+          type="button"
+          className="mt-6 w-full bg-blue-600 text-white px-4 py-2.5 rounded-lg hover:bg-blue-700 text-sm font-semibold shadow-sm transition cursor-pointer"
           onClick={() => router.push("/inversionista")}
         >
           Volver a la lista de inversionistas
@@ -47,61 +102,129 @@ export default function InversionistaViewPage() {
     );
   }
 
-  if (!inversionista) 
-    return (
-      <div className="flex items-center justify-center h-screen">
-          <p className="text-lg font-medium">Cargando...</p>
-      </div>
-    );
-
-  const formattedDate = new Date(inversionista.fecha_registro).toISOString().split('T')[0];;
+  const formattedDate =
+    formatDateString(inversionista.fecha_registro) || "N/A";
+  const formattedSaldo = new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(parseFloat(inversionista.saldo || "0") || 0);
 
   return (
-    <div className="container mx-auto mt-6 p-4">
-      <div className="bg-white shadow-md rounded-lg p-6 max-w-lg mx-auto border border-gray-200">
-        <h1 className="text-2xl font-bold text-gray-800 mb-4 text-center">
-          {inversionista.nombre_completo}
-        </h1>
-        <div className="space-y-2 text-gray-700">
-          <p><span className="font-semibold">Email:</span> {inversionista.email}</p>
-          <p><span className="font-semibold">Fecha de Registro:</span> {formattedDate}</p>
-          <p><span className="font-semibold">Saldo:</span> {inversionista.saldo}</p>
+    <div className="max-w-3xl mx-auto space-y-6">
+      <div className="bg-white shadow-sm rounded-2xl p-6 border border-gray-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div>
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-100 mb-2">
+            Inversionista #{inversionista.id}
+          </span>
+          <h1 className="text-2xl font-bold text-gray-900">
+            {inversionista.nombre_completo}
+          </h1>
         </div>
-        <button
-          className="mt-4 bg-red-500 text-white px-4 py-2 rounded w-full hover:bg-red-700 cursor-pointer"
-          onClick={() => setShowModal(true)}
-        >
-          Eliminar
-        </button>
+        <div className="flex items-center gap-3">
+          <Link
+            href={`/inversionista/${inversionista.id}/editar`}
+            className="bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg text-sm transition shadow-sm"
+          >
+            Editar
+          </Link>
+          <button
+            type="button"
+            className="bg-red-50 hover:bg-red-100 text-red-600 hover:text-red-700 border border-red-200 font-semibold px-4 py-2 rounded-lg text-sm transition cursor-pointer"
+            onClick={() => {
+              setDeleteError(null);
+              setShowModal(true);
+            }}
+          >
+            Eliminar
+          </button>
+        </div>
       </div>
 
-      {/* Custom Modal */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+        <div className="bg-white p-6 rounded-2xl border border-gray-200/80 shadow-sm space-y-4">
+          <h2 className="text-base font-semibold text-gray-800 border-b border-gray-100 pb-2">
+            Información de Contacto
+          </h2>
+          <dl className="space-y-3 text-sm">
+            <div>
+              <dt className="text-xs font-medium text-gray-400 uppercase tracking-wider">
+                Email
+              </dt>
+              <dd className="text-gray-900 font-medium mt-0.5">
+                {inversionista.email || "N/A"}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-gray-400 uppercase tracking-wider">
+                Fecha de Registro
+              </dt>
+              <dd className="text-gray-900 font-medium mt-0.5">
+                {formattedDate}
+              </dd>
+            </div>
+          </dl>
+        </div>
+
+        <div className="bg-white p-6 rounded-2xl border border-gray-200/80 shadow-sm flex flex-col justify-between">
+          <div>
+            <h2 className="text-base font-semibold text-gray-800 border-b border-gray-100 pb-2">
+              Capital Disponible
+            </h2>
+            <p className="text-xs font-medium text-gray-400 uppercase tracking-wider mt-4">
+              Saldo
+            </p>
+            <p className="text-3xl font-bold text-gray-900 mt-1">
+              {formattedSaldo}
+            </p>
+          </div>
+        </div>
+      </div>
+
+      {/* Delete Confirmation Modal */}
       {showModal && (
-        <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-50">
-          <div className="bg-white p-6 rounded-lg shadow-lg w-96">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-md p-4">
+          <div className="bg-white border border-gray-200/80 p-6 rounded-2xl shadow-xl w-full max-w-md">
             {success ? (
-                <p className="text-green-600 text-center font-medium">{success}</p>
-              ) : (
-                <>
-                  <p className="mb-4 text-lg font-medium text-gray-800 text-center">
-                    ¿Estás seguro de que deseas eliminar este inversionista?
-                  </p>
-                  <div className="flex justify-center space-x-4">
-                    <button
-                      className="bg-red-500 text-white px-4 py-2 rounded hover:bg-red-700 cursor-pointer"
-                      onClick={deleteInversionista}
-                    >
-                      Sí, eliminar
-                    </button>
-                    <button
-                      className="bg-gray-300 px-4 py-2 rounded hover:bg-gray-400 cursor-pointer"
-                      onClick={() => setShowModal(false)}
-                    >
-                      Cancelar
-                    </button>
+              <div className="bg-green-50 border border-green-200 text-green-700 px-4 py-3 rounded-lg text-sm text-center font-medium">
+                {success}
+              </div>
+            ) : (
+              <>
+                <h3 className="text-lg font-bold text-gray-900 mb-2">
+                  Eliminar Inversionista
+                </h3>
+                <p className="text-sm text-gray-600 mb-4">
+                  ¿Estás seguro de que deseas eliminar a{" "}
+                  <span className="font-semibold text-gray-900">
+                    {inversionista.nombre_completo}
+                  </span>
+                  ? Esta acción no se puede deshacer.
+                </p>
+                {deleteError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-xs mb-4">
+                    {deleteError}
                   </div>
-                </>
-              )}
+                )}
+                <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    onClick={() => setShowModal(false)}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleting}
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors shadow-sm cursor-pointer disabled:bg-gray-300"
+                    onClick={deleteInversionista}
+                  >
+                    {deleting ? "Eliminando..." : "Sí, eliminar"}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

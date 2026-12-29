@@ -31,10 +31,9 @@ const FilterComponent: React.FC<FilterComponentProps> = ({
       </svg>
     </div>
     <input
-      id="search"
       type="text"
       placeholder={placeholder}
-      aria-label="Search Input"
+      aria-label="Buscar"
       value={filterText}
       onChange={onFilter}
       className="w-full border border-gray-300 rounded-lg pl-9 pr-8 py-2 text-sm text-gray-900 bg-white placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"

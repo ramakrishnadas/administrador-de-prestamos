@@ -1,34 +1,56 @@
-import { TipoPrestamo } from '@/app/lib/defintions';
-import { sql } from '@vercel/postgres'
-import { NextResponse } from 'next/server';
+import { TipoPrestamo } from "@/app/lib/defintions";
+import {
+  handleApiError,
+  parseJsonBody,
+  requireAuth,
+} from "@/app/lib/server/apiUtils";
+import { sql } from "@vercel/postgres";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+
+const tipoPrestamoSchema = z.object({
+  nombre: z.string().trim().min(1, "El nombre es obligatorio"),
+  descripcion: z.string().optional().nullable(),
+});
 
 export async function GET() {
-    try {
-        const data = await sql<TipoPrestamo>`
-            SELECT * FROM tipo_prestamo;
-        `;
-        const result = data.rows;
-        return NextResponse.json(result);
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error fetching tipos de préstamo'}, { status: 500});
-    }
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  try {
+    const data = await sql<TipoPrestamo>`
+      SELECT * FROM tipo_prestamo ORDER BY id ASC;
+    `;
+    return NextResponse.json(data.rows);
+  } catch (error) {
+    return handleApiError(error, "Error fetching tipos de préstamo");
+  }
 }
 
 export async function POST(request: Request) {
-    // Need to add data validation
-    try {
-        const { nombre, descripcion } = await request.json();
-        
-        const data = await sql<TipoPrestamo>`
-            INSERT INTO tipo_prestamo (nombre, descripcion)
-            VALUES (${nombre}, ${descripcion})
-            RETURNING id, nombre, descripcion;
-        `;
-        const result = data.rows;
-        return NextResponse.json(result[0], { status: 201 });
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error creating tipo de préstamo' }, { status: 500 });
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  try {
+    const parsedBody = await parseJsonBody(request);
+    if (!parsedBody.ok) return parsedBody.response;
+
+    const validation = tipoPrestamoSchema.safeParse(parsedBody.data);
+    if (!validation.success) {
+      return NextResponse.json(
+        { error: validation.error.issues[0]?.message || "Datos inválidos" },
+        { status: 400 }
+      );
     }
+
+    const { nombre, descripcion } = validation.data;
+    const data = await sql<TipoPrestamo>`
+      INSERT INTO tipo_prestamo (nombre, descripcion)
+      VALUES (${nombre}, ${descripcion ?? ""})
+      RETURNING id, nombre, descripcion;
+    `;
+    return NextResponse.json(data.rows[0], { status: 201 });
+  } catch (error) {
+    return handleApiError(error, "Error creating tipo de préstamo");
+  }
 }

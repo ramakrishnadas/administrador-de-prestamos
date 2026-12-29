@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { fetchInversionistaById } from "../lib/helpers"
+import { useQueryClient } from "@tanstack/react-query";
+import { format } from "date-fns";
+import { fetchInversionistaById, formatDateInput } from "../lib/helpers";
 import { Inversionista } from "../lib/defintions";
 
 type InversionistaFormProps = {
@@ -20,42 +22,53 @@ export default function InversionistaForm({
   const [formData, setFormData] = useState({
     nombre_completo: "",
     email: "",
-    fecha_registro: new Date().toISOString().split("T")[0], // Default to today
-    saldo: ""
+    fecha_registro: format(new Date(), "yyyy-MM-dd"),
+    saldo: "0",
   });
 
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [loading, setLoading] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    if (id) {
-      fetchInversionistaById(id)
-        .then((data) => {
-          if (!data) {
-            setError("Inversionista no encontrado.");
-            return;
-          }
-          const formattedDate = data.fecha_registro
-            ? new Date(data.fecha_registro).toISOString().split("T")[0]
-            : "";
-  
-          setFormData({
-            nombre_completo: data.nombre_completo ?? "",
-            email: data.email ?? "",
-            fecha_registro: formattedDate,
-            saldo: data.saldo ?? "",
-          });
-        })
-        .catch((err) => {
-          console.error(err);
-          setError("Error al obtener datos del inversionista.")
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+
+    fetchInversionistaById(id)
+      .then((data) => {
+        if (!active) return;
+        if (!data) {
+          setError("Inversionista no encontrado.");
+          return;
+        }
+        setFormData({
+          nombre_completo: data.nombre_completo ?? "",
+          email: data.email ?? "",
+          fecha_registro: formatDateInput(data.fecha_registro),
+          saldo: data.saldo != null ? String(data.saldo) : "0",
         });
-    }
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error(err);
+        setError("Error al obtener datos del inversionista.");
+      });
+
+    return () => {
+      active = false;
+    };
   }, [id]);
-  
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -68,6 +81,7 @@ export default function InversionistaForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || submitted) return;
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -76,6 +90,7 @@ export default function InversionistaForm({
       const dataToSubmit = {
         ...formData,
         email: formData.email?.trim() === "" ? null : formData.email?.trim(),
+        saldo: formData.saldo.trim() === "" ? "0" : formData.saldo,
       };
 
       const method = id ? "PUT" : "POST";
@@ -88,23 +103,25 @@ export default function InversionistaForm({
         }
       );
 
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Error guardando al inversionista");
 
+      await queryClient.invalidateQueries({ queryKey: ["inversionista"] });
+      if (id) {
+        await queryClient.invalidateQueries({ queryKey: ["inversionista", id] });
+      }
+
+      setSubmitted(true);
       setSuccess(id ? "Inversionista modificado exitosamente" : "Inversionista creado exitosamente");
 
-      // ✅ Call onSave if it's present (used in modal)
       if (onSave) {
         onSave(result as Inversionista);
       } else {
-        // ✅ Otherwise, redirect (used in standalone page)
-        setTimeout(() => {
+        redirectTimerRef.current = setTimeout(() => {
           router.push("/inversionista");
-        }, 1500);
+        }, 1200);
       }
-
     } catch (err: unknown) {
-      // Check if the error is an instance of Error
       if (err instanceof Error) {
         setError(err.message || "Ocurrió un error");
       } else {
@@ -203,6 +220,7 @@ export default function InversionistaForm({
                 <input
                   type="number"
                   step="0.01"
+                  min="0"
                   name="saldo"
                   value={formData.saldo}
                   onChange={handleChange}
@@ -228,7 +246,7 @@ export default function InversionistaForm({
           <button
             type="submit"
             className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 disabled:bg-gray-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
-            disabled={loading}
+            disabled={loading || submitted}
           >
             {loading ? "Guardando..." : id ? "Guardar Cambios" : "Registrar"}
           </button>

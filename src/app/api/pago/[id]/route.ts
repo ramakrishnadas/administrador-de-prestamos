@@ -1,165 +1,237 @@
-import { NextResponse } from 'next/server';
-import { sql } from '@vercel/postgres';
-import { Pago } from '@/app/lib/defintions';
-import { updateReditosFutureSchedule } from '@/app/lib/helpers';
+import { NextResponse } from "next/server";
+import { db, sql } from "@vercel/postgres";
+import { Pago } from "@/app/lib/defintions";
+import { updateReditosFutureSchedule } from "@/app/lib/server/reditosSchedule";
+import {
+  handleApiError,
+  HttpError,
+  parseJsonBody,
+  parsePositiveInt,
+  requireAuth,
+} from "@/app/lib/server/apiUtils";
 
-export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  try {
+    const { id } = await params;
+    const prestamoId = parsePositiveInt(id);
+    if (!prestamoId) {
+      return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
+    }
+
+    const data = await sql<Pago>`
+      SELECT * FROM pago WHERE id_prestamo = ${prestamoId} ORDER BY fecha DESC, id DESC;
+    `;
+
+    if (data.rows.length === 0) {
+      return NextResponse.json({ error: "Pagos not found" }, { status: 404 });
+    }
+
+    return NextResponse.json(data.rows);
+  } catch (error) {
+    return handleApiError(error, "Error fetching pagos");
+  }
+}
+
+export async function PUT(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  try {
+    const { id } = await params;
+    const pagoId = parsePositiveInt(id);
+    if (!pagoId) {
+      return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
+    }
+
+    const parsedBody = await parseJsonBody<{
+      id_prestamo?: unknown;
+      metodo_de_pago?: unknown;
+      monto_total?: unknown;
+      monto_capital?: unknown;
+      monto_interes?: unknown;
+      fecha?: unknown;
+    }>(request);
+    if (!parsedBody.ok) return parsedBody.response;
+
+    const {
+      id_prestamo,
+      metodo_de_pago,
+      monto_total,
+      monto_capital,
+      monto_interes,
+      fecha,
+    } = parsedBody.data;
+
+    const prestamoId = parsePositiveInt(id_prestamo);
+    if (!prestamoId) {
+      return NextResponse.json(
+        { error: "Invalid id_prestamo" },
+        { status: 400 }
+      );
+    }
+
+    const metodo = String(metodo_de_pago ?? "").trim();
+    const totalNum = parseFloat(String(monto_total ?? ""));
+    const capitalNum = parseFloat(String(monto_capital ?? "0"));
+    const interesNum = parseFloat(String(monto_interes ?? "0"));
+
+    if (
+      !metodo ||
+      isNaN(totalNum) ||
+      totalNum <= 0 ||
+      isNaN(capitalNum) ||
+      capitalNum < 0 ||
+      isNaN(interesNum) ||
+      interesNum < 0 ||
+      typeof fecha !== "string" ||
+      fecha.trim() === ""
+    ) {
+      return NextResponse.json(
+        { error: "Datos de pago inválidos" },
+        { status: 400 }
+      );
+    }
+
+    const data = await sql<Pago>`
+      UPDATE pago
+      SET id_prestamo = ${prestamoId},
+          metodo_de_pago = ${metodo},
+          monto_total = ${totalNum},
+          monto_capital = ${capitalNum},
+          monto_interes = ${interesNum},
+          fecha = ${fecha},
+          updated_at = now()
+      WHERE id = ${pagoId}
+      RETURNING id, id_prestamo, metodo_de_pago, monto_total, monto_capital, monto_interes, fecha;
+    `;
+
+    if (data.rows.length === 0) {
+      return NextResponse.json({ error: "Pago not found" }, { status: 404 });
+    }
+
+    return NextResponse.json(data.rows[0]);
+  } catch (error) {
+    return handleApiError(error, "Error updating pago");
+  }
+}
+
+export async function DELETE(
+  request: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  const client = await db.connect();
+
+  try {
+    const { id } = await params;
+    const pagoId = parsePositiveInt(id);
+    if (!pagoId) {
+      return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
+    }
+
+    await client.sql`BEGIN`;
+
     try {
-        const { id } = await params;
+      const paymentResult = await client.sql`
+        SELECT id_prestamo, monto_capital, monto_total
+        FROM pago
+        WHERE id = ${pagoId}
+        FOR UPDATE;
+      `;
 
-        if (isNaN(parseInt(id, 10))) {
-            return NextResponse.json({ error: 'Invalid ID' }, { status: 400 });
-        }
-        
-        const data = await sql<Pago>`
-            SELECT * FROM pago WHERE id_prestamo = ${id};
+      if (paymentResult.rows.length === 0) {
+        throw new HttpError(404, "Pago no encontrado");
+      }
+
+      const { id_prestamo, monto_capital } = paymentResult.rows[0];
+      const prestamoId = Number(id_prestamo);
+
+      const datosPrestamo = await client.sql`
+        SELECT p.id, p.saldo, tp.nombre AS tipo_prestamo_nombre
+        FROM prestamo p
+        LEFT JOIN tipo_prestamo tp ON p.id_tipo_prestamo = tp.id
+        WHERE p.id = ${prestamoId}
+        FOR UPDATE OF p;
+      `;
+
+      if (datosPrestamo.rows.length === 0) {
+        throw new HttpError(404, "Préstamo no encontrado");
+      }
+
+      const { tipo_prestamo_nombre, saldo: saldoAnteriorRaw } =
+        datosPrestamo.rows[0];
+      const saldoAnterior = parseFloat(String(saldoAnteriorRaw ?? "0"));
+      const montoCapitalNum = parseFloat(String(monto_capital ?? "0"));
+
+      if (montoCapitalNum > 0) {
+        await client.sql`
+          UPDATE prestamo
+          SET saldo = saldo + ${montoCapitalNum}, updated_at = now()
+          WHERE id = ${prestamoId};
         `;
-        const result = data.rows;
-        
-        if (result.length === 0) {
-            return NextResponse.json({ error: 'Pagos not found' }, { status: 404 });
+      }
+
+      await client.sql`
+        UPDATE cronograma_pagos
+        SET estado = 'pendiente', id_pago = NULL
+        WHERE id_pago = ${pagoId};
+      `;
+
+      if (tipo_prestamo_nombre === "Reditos") {
+        if (montoCapitalNum > 0) {
+          await client.sql`
+            UPDATE prestamo
+            SET monto = monto + ${montoCapitalNum}, updated_at = now()
+            WHERE id = ${prestamoId};
+          `;
         }
 
-        return NextResponse.json(result);
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error fetching pagos' }, { status: 500 });
+        const nuevoSaldo = saldoAnterior + montoCapitalNum;
+        if (saldoAnterior <= 0 && nuevoSaldo > 0) {
+          await client.sql`
+            UPDATE cronograma_pagos
+            SET estado = 'pendiente'
+            WHERE id_prestamo = ${prestamoId} AND estado = 'cancelado';
+          `;
+        }
+
+        if (nuevoSaldo > 0) {
+          await updateReditosFutureSchedule(client, prestamoId);
+        }
+      }
+
+      const deleteResult = await client.sql`
+        DELETE FROM pago WHERE id = ${pagoId} RETURNING id;
+      `;
+
+      if (deleteResult.rows.length === 0) {
+        throw new HttpError(500, "Error al eliminar el registro de pago");
+      }
+
+      await client.sql`COMMIT`;
+      return NextResponse.json({ message: "Pago eliminado exitosamente" });
+    } catch (err) {
+      try {
+        await client.sql`ROLLBACK`;
+      } catch {
+        // Ignore rollback errors
+      }
+      throw err;
     }
+  } catch (error) {
+    return handleApiError(error, "Error al eliminar pago");
+  } finally {
+    client.release();
+  }
 }
-
-export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
-    try {
-        // Need to add validation
-        const { id } = await params;
-
-        if (isNaN(parseInt(id, 10))) {
-            return NextResponse.json({ error: 'Invalid ID' }, { status: 400 });
-        }
-
-        const { id_prestamo, metodo_de_pago, monto_pagado, estatus, fecha } = await request.json();
-
-        if (isNaN(parseInt(id_prestamo, 10))) {
-            return NextResponse.json({ error: 'Invalid id_prestamo' }, { status: 400 });
-        }
-
-        const data = await sql`
-            UPDATE pago
-            SET id_prestamo = ${id_prestamo}, metodo_de_pago = ${metodo_de_pago}, monto_pagado = ${monto_pagado}, estatus = ${estatus}, fecha = ${fecha}, updated_at = now()
-            WHERE id = ${id}
-            RETURNING id, id_prestamo, metodo_de_pago, monto_pagado, estatus, fecha;
-        `;
-
-        const result = data.rows;
-        if (result.length === 0) {
-            return NextResponse.json({ error: 'Pago not found' }, { status: 404 });
-        }
-
-        return NextResponse.json(result[0]);
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error updating pago' }, { status: 500 });
-    }
-}
-
-export async function DELETE(request: Request, { params }: { params: Promise<{ id: string }> }) {
-    try {
-        const { id } = await params;
-
-        if (isNaN(parseInt(id, 10))) {
-            return NextResponse.json({ error: 'Invalid ID' }, { status: 400 });
-        }
-
-        await sql`BEGIN`;
-
-        try {
-            // 1. Obtener detalles del pago
-            const paymentResult = await sql`
-                SELECT id_prestamo, monto_capital, monto_total
-                FROM pago
-                WHERE id = ${id};
-            `;
-
-            if (paymentResult.rows.length === 0) {
-                throw new Error('Pago no encontrado');
-            }
-
-            const { id_prestamo, monto_capital } = paymentResult.rows[0];
-
-            // 2. Obtener información del préstamo incluyendo el tipo
-            const datosPrestamo = await sql`
-                SELECT p.id, tp.nombre as tipo_prestamo_nombre
-                FROM prestamo p
-                LEFT JOIN tipo_prestamo tp ON p.id_tipo_prestamo = tp.id
-                WHERE p.id = ${id_prestamo};
-            `;
-
-            if (datosPrestamo.rows.length === 0) {
-                throw new Error('Préstamo no encontrado');
-            }
-
-            const { tipo_prestamo_nombre } = datosPrestamo.rows[0];
-
-            const montoCapitalNum = parseFloat(monto_capital || 0);
-
-            // 3. Revertir saldo del préstamo
-            if (montoCapitalNum > 0) {
-                await sql`
-                    UPDATE prestamo 
-                    SET saldo = saldo + ${montoCapitalNum}
-                    WHERE id = ${id_prestamo};
-                `;
-            }
-
-            // 4. Marcar la cuota como pendiente y desvincular el id_pago
-            await sql`
-                UPDATE cronograma_pagos 
-                SET estado = 'pendiente', id_pago = NULL
-                WHERE id_pago = ${id};
-            `;
-
-            // 5. Lógica específica para Réditos
-            if (tipo_prestamo_nombre === 'Reditos') {
-                if (montoCapitalNum > 0) {
-                    await sql`
-                        UPDATE prestamo 
-                        SET monto = monto + ${montoCapitalNum}
-                        WHERE id = ${id_prestamo};
-                    `;
-                }
-
-                // Revertir cuotas que se marcaron como 'cancelado' a 'pendiente'
-                await sql`
-                    UPDATE cronograma_pagos 
-                    SET estado = 'pendiente'
-                    WHERE id_prestamo = ${id_prestamo} AND estado = 'cancelado';
-                `;
-
-                // Recalcular cronograma
-                await updateReditosFutureSchedule(parseInt(id_prestamo));
-            }
-
-            // 6. Eliminar registro del pago
-            const deleteResult = await sql`
-                DELETE FROM pago WHERE id = ${id} RETURNING id;
-            `;
-
-            if (deleteResult.rows.length === 0) {
-                throw new Error('Error al eliminar el registro de pago');
-            }
-
-            await sql`COMMIT`;
-
-            return NextResponse.json({ message: 'Pago eliminado exitosamente' });
-        } catch (error) {
-            await sql`ROLLBACK`;
-            throw error;
-        }
-    } catch (error) {
-        console.error('Error al eliminar pago:', error);
-        return NextResponse.json(
-            { error: 'Error al eliminar pago: ' + (error instanceof Error ? error.message : 'Error desconocido') },
-            { status: 500 }
-        );
-    }
-}
-

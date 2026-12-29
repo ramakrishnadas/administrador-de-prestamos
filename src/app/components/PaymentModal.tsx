@@ -41,26 +41,27 @@ export default function PaymentModal({ isOpen, onClose, rowData, loanType, onSav
 
   // Calcular diferencia para Réditos
   const calculateReditosFields = (montoTotal: string) => {
-    const total = parseFloat(montoTotal) || 0;
+    const total = parseFloat(montoTotal);
     const interes = parseFloat(formData.monto_interes) || 0;
-    const capital = total - interes;
+    const capitalCents = isNaN(total)
+      ? 0
+      : Math.max(0, Math.round((total - interes) * 100));
 
     return {
-      monto_capital: Math.max(0, capital).toFixed(2),
+      monto_capital: (capitalCents / 100).toFixed(2),
       monto_interes: interes.toFixed(2),
-      monto_total: total.toFixed(2)
     };
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value } = e.target;
 
-    if (loanType === "Reditos" && name === "monto_total") {
+    if (loanType.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") === "reditos" && name === "monto_total") {
       const newFields = calculateReditosFields(value);
       setFormData(prev => ({
         ...prev,
         ...newFields,
-        [name]: value
+        monto_total: value,
       }));
     } else {
       setFormData(prev => ({ ...prev, [name]: value }));
@@ -72,30 +73,59 @@ export default function PaymentModal({ isOpen, onClose, rowData, loanType, onSav
     setLoading(true);
     setError(null);
 
-    // Validación para Réditos
-    if (loanType === "Reditos") {
-      const montoTotal = parseFloat(formData.monto_total);
-      const montoInteres = parseFloat(formData.monto_interes);
+    const isReditosLoan =
+      loanType.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") ===
+      "reditos";
+    const montoTotal = parseFloat(formData.monto_total);
+    const montoInteresNum = parseFloat(formData.monto_interes) || 0;
+    const saldoInicial = parseFloat(rowData?.saldo_capital_inicial ?? "0") || 0;
+    const maxReditosTotal = parseFloat((saldoInicial + montoInteresNum).toFixed(2));
 
-      if (montoTotal < montoInteres) {
-        setError(`El monto total debe ser al menos $${montoInteres.toFixed(2)}`);
+    if (isNaN(montoTotal) || montoTotal <= 0) {
+      setError("Ingresa un monto total válido.");
+      setLoading(false);
+      return;
+    }
+
+    // Validación para Réditos
+    if (isReditosLoan) {
+      if (montoTotal < montoInteresNum) {
+        setError(`El monto total debe ser al menos $${montoInteresNum.toFixed(2)}`);
+        setLoading(false);
+        return;
+      }
+      if (saldoInicial > 0 && montoTotal > maxReditosTotal + 0.01) {
+        setError(
+          `El monto total no puede superar el saldo pendiente más interés ($${maxReditosTotal.toFixed(2)})`
+        );
         setLoading(false);
         return;
       }
     }
 
+    const normalizedTotal = montoTotal.toFixed(2);
+    const normalizedCapital = isReditosLoan
+      ? Math.max(0, Math.round((montoTotal - montoInteresNum) * 100) / 100).toFixed(2)
+      : (parseFloat(formData.monto_capital) || 0).toFixed(2);
+
     try {
       const response = await fetch(`/api/registrar-pago/${rowData?.id_prestamo}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({
+          ...formData,
+          monto_total: normalizedTotal,
+          monto_capital: normalizedCapital,
+          monto_interes: montoInteresNum.toFixed(2),
+        }),
       });
 
-      if (!response.ok) throw new Error('Error al registrar pago');
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(result.error || 'Error al registrar pago');
+      }
 
-      const result = await response.json();
-
-      if (onSave) onSave(result);
+      if (onSave) onSave((result.payment ?? result) as Pago);
       onClose();
 
     } catch (err) {
@@ -107,8 +137,12 @@ export default function PaymentModal({ isOpen, onClose, rowData, loanType, onSav
 
   if (!isOpen || !rowData) return null;
 
-  const isReditos = loanType === "Reditos";
+  const isReditos =
+    loanType.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "") ===
+    "reditos";
   const montoInteres = parseFloat(formData.monto_interes) || 0;
+  const maxReditosTotal =
+    (parseFloat(rowData.saldo_capital_inicial) || 0) + montoInteres;
 
   return (
     <div className="fixed inset-0 bg-black/40 backdrop-blur-md flex items-center justify-center z-50 p-4">
@@ -190,6 +224,7 @@ export default function PaymentModal({ isOpen, onClose, rowData, loanType, onSav
                     readOnly={!isReditos}
                     required
                     min={isReditos ? montoInteres : undefined}
+                    max={isReditos && maxReditosTotal > 0 ? maxReditosTotal.toFixed(2) : undefined}
                     step="0.01"
                     className={`w-full border rounded-lg pl-7 py-2 text-sm focus:outline-none transition-all ${
                       !isReditos
@@ -221,7 +256,7 @@ export default function PaymentModal({ isOpen, onClose, rowData, loanType, onSav
                 </div>
                 {isReditos && (
                   <p className="text-xs text-gray-400 mt-1">
-                    Mínimo: ${montoInteres.toFixed(2)}
+                    Mín: ${montoInteres.toFixed(2)} · Máx: ${maxReditosTotal.toFixed(2)}
                   </p>
                 )}
               </div>

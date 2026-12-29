@@ -1,95 +1,79 @@
-import { NextResponse } from 'next/server';
-import { sql } from '@vercel/postgres';
+import { NextResponse } from "next/server";
+import { db } from "@vercel/postgres";
+import {
+  handleApiError,
+  HttpError,
+  parsePositiveInt,
+  requireAuth,
+} from "@/app/lib/server/apiUtils";
 
 export async function DELETE(
-  request: Request, 
+  request: Request,
   { params }: { params: Promise<{ id_prestamo: string }> }
 ) {
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  const client = await db.connect();
+
   try {
     const { id_prestamo } = await params;
-
-    // Validate ID
-    if (isNaN(parseInt(id_prestamo, 10))) {
-      return NextResponse.json({ error: 'Invalid id_prestamo' }, { status: 400 });
+    const prestamoId = parsePositiveInt(id_prestamo);
+    if (!prestamoId) {
+      return NextResponse.json(
+        { error: "Invalid id_prestamo" },
+        { status: 400 }
+      );
     }
 
-    // Optional: Check if prestamo exists and get its information
-    const prestamoExists = await sql`
-      SELECT 
-        p.id, 
-        p.saldo,
-        tp.nombre as tipo_prestamo_nombre
-      FROM prestamo p
-      LEFT JOIN tipo_prestamo tp ON p.id_tipo_prestamo = tp.id
-      WHERE p.id = ${id_prestamo};
-    `;
-
-    if (prestamoExists.rows.length === 0) {
-      return NextResponse.json({ error: 'Préstamo no encontrado' }, { status: 404 });
-    }
-
-    // const { saldo } = prestamoExists.rows[0];
-
-    // Additional validation: Check if loan has outstanding balance
-    // if (parseFloat(saldo) > 0) {
-    //   return NextResponse.json({ 
-    //     error: 'No se puede eliminar el préstamo porque tiene saldo pendiente' 
-    //   }, { status: 400 });
-    // }
-
-    // Start transaction
-    await sql`BEGIN`;
+    await client.sql`BEGIN`;
 
     try {
-      // 1. Delete related records in order (child records first)
-
-      // 1a. Delete payments (pagos)
-      await sql`
-        DELETE FROM pago 
-        WHERE id_prestamo = ${id_prestamo};
-      `;
-      
-      // 1b. Delete payment schedule (cronograma_pagos)
-      await sql`
-        DELETE FROM cronograma_pagos 
-        WHERE id_prestamo = ${id_prestamo};
+      const prestamoExists = await client.sql`
+        SELECT id FROM prestamo WHERE id = ${prestamoId} FOR UPDATE;
       `;
 
-      // 1c. Delete loan-investor relations (prestamo_inversionista)
-      await sql`
-        DELETE FROM prestamo_inversionista 
-        WHERE id_prestamo = ${id_prestamo};
+      if (prestamoExists.rows.length === 0) {
+        throw new HttpError(404, "Préstamo no encontrado");
+      }
+
+      // Delete in dependency order: cronograma_pagos references pago(id)
+      await client.sql`
+        DELETE FROM cronograma_pagos WHERE id_prestamo = ${prestamoId};
       `;
 
-      // 2. Finally delete the loan itself
-      const deletedPrestamo = await sql`
-        DELETE FROM prestamo 
-        WHERE id = ${id_prestamo}
-        RETURNING *;
+      await client.sql`
+        DELETE FROM pago WHERE id_prestamo = ${prestamoId};
       `;
 
-      // Commit transaction
-      await sql`COMMIT`;
+      await client.sql`
+        DELETE FROM prestamo_inversionista WHERE id_prestamo = ${prestamoId};
+      `;
 
-      return NextResponse.json({
-        message: 'Préstamo eliminado exitosamente',
-        prestamo: deletedPrestamo.rows[0],
-      }, { status: 200 });
+      const deletedPrestamo = await client.sql`
+        DELETE FROM prestamo WHERE id = ${prestamoId} RETURNING *;
+      `;
 
-    } catch (error) {
-      // Rollback on error
-      await sql`ROLLBACK`;
-      throw error;
+      await client.sql`COMMIT`;
+
+      return NextResponse.json(
+        {
+          message: "Préstamo eliminado exitosamente",
+          prestamo: deletedPrestamo.rows[0],
+        },
+        { status: 200 }
+      );
+    } catch (err) {
+      try {
+        await client.sql`ROLLBACK`;
+      } catch {
+        // Ignore rollback errors
+      }
+      throw err;
     }
-
   } catch (error) {
-    console.error('Error eliminando préstamo:', error);
-    return NextResponse.json(
-      { 
-        error: 'Error interno del servidor: ' + 
-        (error instanceof Error ? error.message : 'Error desconocido') 
-      },
-      { status: 500 }
-    );
+    return handleApiError(error, "Error eliminando préstamo");
+  } finally {
+    client.release();
   }
 }

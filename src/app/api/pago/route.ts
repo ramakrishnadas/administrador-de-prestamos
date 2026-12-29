@@ -1,40 +1,91 @@
-import { Pago } from '@/app/lib/defintions';
-import { sql } from '@vercel/postgres'
-import { NextResponse } from 'next/server';
+import { Pago } from "@/app/lib/defintions";
+import {
+  handleApiError,
+  parseJsonBody,
+  parsePositiveInt,
+  requireAuth,
+} from "@/app/lib/server/apiUtils";
+import { sql } from "@vercel/postgres";
+import { NextResponse } from "next/server";
 
 export async function GET() {
-    try {
-        const data = await sql<Pago>`
-            SELECT * FROM pago;
-        `;
-        const result = data.rows;
-        return NextResponse.json(result);
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error fetching pago'}, { status: 500});
-    }
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  try {
+    const data = await sql<Pago>`
+      SELECT * FROM pago ORDER BY fecha DESC, id DESC;
+    `;
+    return NextResponse.json(data.rows);
+  } catch (error) {
+    return handleApiError(error, "Error fetching pago");
+  }
 }
 
 export async function POST(request: Request) {
-    // Need to add data validation
-    try {
-        const { id_prestamo, metodo_de_pago, monto_pagado, estatus, fecha } = await request.json();
+  const authError = await requireAuth();
+  if (authError) return authError;
 
-        if (isNaN(parseInt(id_prestamo, 10))) {
-            return NextResponse.json({ error: 'Invalid id_prestamo' }, { status: 400 });
-        }
+  try {
+    const parsedBody = await parseJsonBody<{
+      id_prestamo?: unknown;
+      metodo_de_pago?: unknown;
+      monto_total?: unknown;
+      monto_capital?: unknown;
+      monto_interes?: unknown;
+      fecha?: unknown;
+    }>(request);
+    if (!parsedBody.ok) return parsedBody.response;
 
-        const fechaPrestamo = fecha ? fecha : new Date().toISOString();
+    const {
+      id_prestamo,
+      metodo_de_pago,
+      monto_total,
+      monto_capital,
+      monto_interes,
+      fecha,
+    } = parsedBody.data;
 
-        const data = await sql<Pago>`
-            INSERT INTO pago (id_prestamo, metodo_de_pago, monto_pagado, estatus, fecha)
-            VALUES (${id_prestamo}, ${metodo_de_pago}, ${monto_pagado}, ${estatus}, ${fechaPrestamo})
-            RETURNING id, id_prestamo, metodo_de_pago, monto_pagado, estatus, fecha;
-        `;
-        const result = data.rows;
-        return NextResponse.json(result[0], { status: 201 });
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error creating pago' }, { status: 500 });
+    const prestamoId = parsePositiveInt(id_prestamo);
+    if (!prestamoId) {
+      return NextResponse.json(
+        { error: "Invalid id_prestamo" },
+        { status: 400 }
+      );
     }
+
+    const metodo = String(metodo_de_pago ?? "").trim();
+    const totalNum = parseFloat(String(monto_total ?? ""));
+    const capitalNum = parseFloat(String(monto_capital ?? "0"));
+    const interesNum = parseFloat(String(monto_interes ?? "0"));
+
+    if (
+      !metodo ||
+      isNaN(totalNum) ||
+      totalNum <= 0 ||
+      isNaN(capitalNum) ||
+      capitalNum < 0 ||
+      isNaN(interesNum) ||
+      interesNum < 0
+    ) {
+      return NextResponse.json(
+        { error: "Datos de pago inválidos" },
+        { status: 400 }
+      );
+    }
+
+    const fechaPago =
+      typeof fecha === "string" && fecha.trim() !== ""
+        ? fecha
+        : new Date().toISOString().split("T")[0];
+
+    const data = await sql<Pago>`
+      INSERT INTO pago (id_prestamo, metodo_de_pago, monto_total, monto_capital, monto_interes, fecha)
+      VALUES (${prestamoId}, ${metodo}, ${totalNum}, ${capitalNum}, ${interesNum}, ${fechaPago})
+      RETURNING id, id_prestamo, metodo_de_pago, monto_total, monto_capital, monto_interes, fecha;
+    `;
+    return NextResponse.json(data.rows[0], { status: 201 });
+  } catch (error) {
+    return handleApiError(error, "Error creating pago");
+  }
 }

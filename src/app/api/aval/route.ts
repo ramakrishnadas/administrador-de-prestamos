@@ -1,34 +1,80 @@
-import { Aval } from '@/app/lib/defintions';
-import { sql } from '@vercel/postgres'
-import { NextResponse } from 'next/server';
+import { Aval } from "@/app/lib/defintions";
+import {
+  handleApiError,
+  parseJsonBody,
+  requireAuth,
+  sanitizeLink,
+} from "@/app/lib/server/apiUtils";
+import { sql } from "@vercel/postgres";
+import { NextResponse } from "next/server";
+import { z } from "zod";
+
+const avalSchema = z.object({
+  nombre_completo: z.string().trim().min(1, "El nombre completo es obligatorio"),
+  nro_telefono: z.string().trim().min(1, "El número de teléfono es obligatorio"),
+  domicilio: z.string().optional().nullable(),
+  domicilio_laboral: z.string().optional().nullable(),
+  link_comprobante: z.string().optional().nullable(),
+  ocupacion: z.string().optional().nullable(),
+});
 
 export async function GET() {
-    try {
-        const data = await sql<Aval>`
-            SELECT * FROM aval;
-        `;
-        const result = data.rows;
-        return NextResponse.json(result);
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error fetching avales'}, { status: 500});
-    }
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  try {
+    const data = await sql<Aval>`
+      SELECT * FROM aval ORDER BY id ASC;
+    `;
+    return NextResponse.json(data.rows);
+  } catch (error) {
+    return handleApiError(error, "Error fetching avales");
+  }
 }
 
 export async function POST(request: Request) {
-    // Need to add data validation
-    try {
-        const { nombre_completo, nro_telefono, domicilio, domicilio_laboral, link_comprobante, ocupacion } = await request.json();
-        
-        const data = await sql<Aval>`
-            INSERT INTO aval (nombre_completo, nro_telefono, domicilio, domicilio_laboral, link_comprobante, ocupacion)
-            VALUES (${nombre_completo}, ${nro_telefono}, ${domicilio}, ${domicilio_laboral}, ${link_comprobante}, ${ocupacion})
-            RETURNING id, nombre_completo, nro_telefono, domicilio, domicilio_laboral, link_comprobante, ocupacion;
-        `;
-        const result = data.rows;
-        return NextResponse.json(result[0], { status: 201 });
-    } catch (error) {
-        console.error(error);
-        return NextResponse.json({ error: 'Error creating aval' }, { status: 500 });
+  const authError = await requireAuth();
+  if (authError) return authError;
+
+  try {
+    const parsedBody = await parseJsonBody(request);
+    if (!parsedBody.ok) return parsedBody.response;
+
+    const validation = avalSchema.safeParse(parsedBody.data);
+    if (!validation.success) {
+      return NextResponse.json(
+        { error: validation.error.issues[0]?.message || "Datos inválidos" },
+        { status: 400 }
+      );
     }
+
+    const {
+      nombre_completo,
+      nro_telefono,
+      domicilio,
+      domicilio_laboral,
+      link_comprobante,
+      ocupacion,
+    } = validation.data;
+
+    const safeLink =
+      link_comprobante && link_comprobante.trim() !== ""
+        ? sanitizeLink(link_comprobante)
+        : "";
+    if (safeLink === null) {
+      return NextResponse.json(
+        { error: "Enlace de comprobante inválido (debe usar http o https)" },
+        { status: 400 }
+      );
+    }
+
+    const data = await sql<Aval>`
+      INSERT INTO aval (nombre_completo, nro_telefono, domicilio, domicilio_laboral, link_comprobante, ocupacion)
+      VALUES (${nombre_completo}, ${nro_telefono}, ${domicilio ?? ""}, ${domicilio_laboral ?? ""}, ${safeLink}, ${ocupacion ?? ""})
+      RETURNING id, nombre_completo, nro_telefono, domicilio, domicilio_laboral, link_comprobante, ocupacion;
+    `;
+    return NextResponse.json(data.rows[0], { status: 201 });
+  } catch (error) {
+    return handleApiError(error, "Error creating aval");
+  }
 }

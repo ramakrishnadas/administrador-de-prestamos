@@ -16,19 +16,31 @@ import {
 
 const ExpandedComponent: React.FC<ExpanderComponentProps<Aval>> = ({ data }) => {
   const [success, setSuccess] = React.useState<string | null>(null);
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
+  const [deleting, setDeleting] = React.useState(false);
   const [showModal, setShowModal] = React.useState(false);
 
   const queryClient = useQueryClient();
 
   async function deleteAval() {
+    setDeleting(true);
+    setDeleteError(null);
     try {
       const res = await fetch(`/api/aval/${data.id}`, { method: "DELETE" });
-      if (!res.ok) throw new Error("Error al eliminar aval");
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.error || "Error al eliminar aval");
 
       setSuccess("Aval eliminado exitosamente.");
-      setTimeout(() => queryClient.invalidateQueries({ queryKey: ["aval"] }), 1500);
+      setTimeout(() => {
+        setShowModal(false);
+        queryClient.invalidateQueries({ queryKey: ["aval"] });
+      }, 1000);
     } catch (error) {
-      console.error(error);
+      setDeleteError(
+        error instanceof Error ? error.message : "Error al eliminar aval"
+      );
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -75,23 +87,33 @@ const ExpandedComponent: React.FC<ExpanderComponentProps<Aval>> = ({ data }) => 
                 <h3 className="text-lg font-bold text-gray-900 mb-2">
                   Eliminar Aval
                 </h3>
-                <p className="text-sm text-gray-600 mb-6">
+                <p className="text-sm text-gray-600 mb-4">
                   ¿Estás seguro de que deseas eliminar a <span className="font-semibold text-gray-900">{data.nombre_completo}</span>? Esta acción no se puede deshacer.
                 </p>
+                {deleteError && (
+                  <div className="bg-red-50 border border-red-200 text-red-700 px-3 py-2 rounded-lg text-xs mb-4">
+                    {deleteError}
+                  </div>
+                )}
                 <div className="flex justify-end gap-3 pt-4 border-t border-gray-200">
                   <button
                     type="button"
-                    className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-semibold transition-colors cursor-pointer"
-                    onClick={() => setShowModal(false)}
+                    disabled={deleting}
+                    className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setShowModal(false);
+                    }}
                   >
                     Cancelar
                   </button>
                   <button
                     type="button"
-                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors shadow-sm cursor-pointer"
+                    disabled={deleting}
+                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors shadow-sm cursor-pointer disabled:bg-gray-300"
                     onClick={deleteAval}
                   >
-                    Sí, eliminar
+                    {deleting ? "Eliminando..." : "Sí, eliminar"}
                   </button>
                 </div>
               </>
@@ -115,7 +137,7 @@ export default function AvalesPage() {
     }
   };
 
-  const { data: avales, isLoading } = useQuery({ queryKey: ["aval"], queryFn: fetchAvales });
+  const { data: avales, isLoading, isError, refetch } = useQuery({ queryKey: ["aval"], queryFn: fetchAvales });
 
   if (isLoading)
     return (
@@ -124,8 +146,24 @@ export default function AvalesPage() {
       </div>
     );
 
+  if (isError)
+    return (
+      <div className="max-w-7xl mx-auto">
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center space-y-3">
+          <p className="text-sm font-medium text-red-700">Error al cargar los avales.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+
   const columns = [
-    { name: 'ID', selector: (row: Aval) => row.id, width: "75px" },
+    { name: 'ID', selector: (row: Aval) => row.id, width: "75px", id: "id" },
     { name: 'Nombre Completo', selector: (row: Aval) => row.nombre_completo, sortable: true, grow: 2 },
     { name: 'Nro. de Teléfono', selector: (row: Aval) => row.nro_telefono },
     { name: 'Ocupación', selector: (row: Aval) => row.ocupacion, sortable: true },
@@ -181,10 +219,12 @@ export default function AvalesPage() {
           pointerOnHover
           striped
           expandableRows
-          expandableRowExpanded={(row) => row === currentRow}
+          expandableRowExpanded={(row) => row.id === currentRow?.id}
           expandableRowsComponent={ExpandedComponent}
           onRowExpandToggled={(expanded, row) => setCurrentRow(expanded ? row : null)}
           expandOnRowClicked
+          defaultSortFieldId="id"
+          defaultSortAsc={true}
           noDataComponent={<div className="py-8 text-sm text-gray-500">No hay avales para mostrar.</div>}
         />
       </div>

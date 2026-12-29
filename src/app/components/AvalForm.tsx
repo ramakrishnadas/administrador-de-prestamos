@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { fetchAvalById } from "../lib/helpers"
+import { useQueryClient } from "@tanstack/react-query";
+import { fetchAvalById } from "../lib/helpers";
 import { Aval } from "../lib/defintions";
 
 type AvalFormProps = {
-  onSave?: (cliente: Aval) => void;
+  onSave?: (aval: Aval) => void;
   onCancel?: () => void;
   id?: string;
 };
@@ -26,35 +27,50 @@ export default function AvalForm({
   });
 
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [loading, setLoading] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   useEffect(() => {
-    if (id) {
-      fetchAvalById(id)
-        .then((data) => {
-          if (!data) {
-            setError("Aval no encontrado.");
-            return;
-          }
-          setFormData({
-            nombre_completo: data.nombre_completo ?? "",
-            nro_telefono: data.nro_telefono ?? "",
-            domicilio: data.domicilio ?? "",
-            ocupacion: data.ocupacion ?? "",
-            domicilio_laboral: data.domicilio_laboral ?? "",
-            link_comprobante: "",
-          });
-        })
-        .catch((err) => {
-          console.error(err);
-          setError("Error al obtener datos del aval.")
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!id) return;
+    let active = true;
+
+    fetchAvalById(id)
+      .then((data) => {
+        if (!active) return;
+        if (!data) {
+          setError("Aval no encontrado.");
+          return;
+        }
+        setFormData({
+          nombre_completo: data.nombre_completo ?? "",
+          nro_telefono: data.nro_telefono ?? "",
+          domicilio: data.domicilio ?? "",
+          ocupacion: data.ocupacion ?? "",
+          domicilio_laboral: data.domicilio_laboral ?? "",
+          link_comprobante: data.link_comprobante ?? "",
         });
-    }
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error(err);
+        setError("Error al obtener datos del aval.");
+      });
+
+    return () => {
+      active = false;
+    };
   }, [id]);
-  
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
     const { name, value, type } = e.target;
@@ -67,6 +83,7 @@ export default function AvalForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || submitted) return;
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -82,23 +99,25 @@ export default function AvalForm({
         }
       );
 
-      const result = await response.json();
+      const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Error guardando al aval");
 
+      await queryClient.invalidateQueries({ queryKey: ["aval"] });
+      if (id) {
+        await queryClient.invalidateQueries({ queryKey: ["aval", id] });
+      }
+
+      setSubmitted(true);
       setSuccess(id ? "Aval modificado exitosamente" : "Aval creado exitosamente");
 
-      // ✅ Call onSave if it's present (used in modal)
       if (onSave) {
         onSave(result as Aval);
       } else {
-        // ✅ Otherwise, redirect (used in standalone page)
-        setTimeout(() => {
+        redirectTimerRef.current = setTimeout(() => {
           router.push("/aval");
-        }, 1500);
+        }, 1200);
       }
-
     } catch (err: unknown) {
-      // Check if the error is an instance of Error
       if (err instanceof Error) {
         setError(err.message || "Ocurrió un error");
       } else {
@@ -220,9 +239,8 @@ export default function AvalForm({
               <input
                 type="file"
                 name="link_comprobante"
-                value={formData.link_comprobante}
-                onChange={handleChange}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-blue-50 file:text-blue-600 hover:file:bg-blue-100 file:cursor-pointer"
+                disabled
+                className="w-full border border-gray-200 rounded-lg px-3 py-2 text-gray-500 bg-gray-50 cursor-not-allowed text-sm focus:outline-none file:mr-3 file:py-1 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-medium file:bg-gray-100 file:text-gray-500"
               />
             </div>
           </div>
@@ -242,7 +260,7 @@ export default function AvalForm({
           <button
             type="submit"
             className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 disabled:bg-gray-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
-            disabled={loading}
+            disabled={loading || submitted}
           >
             {loading ? "Guardando..." : id ? "Guardar Cambios" : "Registrar"}
           </button>

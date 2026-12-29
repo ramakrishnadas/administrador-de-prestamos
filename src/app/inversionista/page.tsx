@@ -4,8 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Inversionista } from "../lib/defintions";
 import DataTable from "react-data-table-component";
 import React from "react";
-import { fetchInversionistas } from "../lib/helpers";
+import { fetchInversionistas, formatDateString } from "../lib/helpers";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
 import {
   dataTableCustomStyles,
@@ -15,6 +16,7 @@ import {
 } from "../lib/tableStyles";
 
 export default function InversionistasPage() {
+  const router = useRouter();
   const [filterText, setFilterText] = React.useState('');
   const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
 
@@ -25,7 +27,7 @@ export default function InversionistasPage() {
     }
   };
 
-  const { data: inversionistas, isLoading } = useQuery({ queryKey: ["inversionista"], queryFn: fetchInversionistas });
+  const { data: inversionistas, isLoading, isError, refetch } = useQuery({ queryKey: ["inversionista"], queryFn: fetchInversionistas });
 
   if (isLoading)
     return (
@@ -34,19 +36,39 @@ export default function InversionistasPage() {
       </div>
     );
 
+  if (isError)
+    return (
+      <div className="max-w-7xl mx-auto">
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center space-y-3">
+          <p className="text-sm font-medium text-red-700">Error al cargar los inversionistas.</p>
+          <button
+            type="button"
+            onClick={() => refetch()}
+            className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors cursor-pointer"
+          >
+            Reintentar
+          </button>
+        </div>
+      </div>
+    );
+
   const columns = [
-    { name: 'ID', selector: (row: Inversionista) => row.id, width: "75px" },
+    { name: 'ID', selector: (row: Inversionista) => row.id, width: "75px", id: "id" },
     { name: 'Nombre Completo', selector: (row: Inversionista) => row.nombre_completo, sortable: true, grow: 2 },
-    { name: 'Email', selector: (row: Inversionista) => row.email, grow: 2 },
+    { name: 'Email', selector: (row: Inversionista) => row.email ?? "", grow: 2 },
     {
       name: 'Fecha de Registro',
-      selector: (row: Inversionista) => {
-        const date = new Date(row.fecha_registro);
-        const onlyDate = date.toISOString().split('T')[0];
-        return onlyDate;
-      },
+      selector: (row: Inversionista) => formatDateString(row.fecha_registro) || "N/A",
     },
-    { name: 'Saldo', selector: (row: Inversionista) => row.saldo },
+    {
+      name: 'Saldo',
+      selector: (row: Inversionista) => row.saldo,
+      sortable: true,
+      format: (row: Inversionista) =>
+        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.saldo || "0") || 0),
+      sortFunction: (a: Inversionista, b: Inversionista) =>
+        (parseFloat(a.saldo || "0") || 0) - (parseFloat(b.saldo || "0") || 0),
+    },
     {
       name: '',
       minWidth: "100px",
@@ -106,10 +128,12 @@ export default function InversionistasPage() {
           paginationComponentOptions={paginationComponentOptions}
           customStyles={dataTableCustomStyles}
           persistTableHead
-          onRowClicked={(row) => (window.location.href = `/inversionista/${row.id}`)}
+          onRowClicked={(row) => router.push(`/inversionista/${row.id}`)}
           highlightOnHover
           pointerOnHover
           striped
+          defaultSortFieldId="id"
+          defaultSortAsc={true}
           noDataComponent={<div className="py-8 text-sm text-gray-500">No hay inversionistas para mostrar.</div>}
         />
       </div>

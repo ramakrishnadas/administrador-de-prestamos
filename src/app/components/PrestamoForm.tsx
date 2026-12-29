@@ -1,10 +1,32 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
-import { fetchAvales, fetchClientes, fetchIntermediarios, fetchPrestamoById, fetchTiposPrestamo, generateAmortizationSchedule, generateReditosSchedule, toTitleCaseWord } from "../lib/helpers"
+import {
+  fetchAvales,
+  fetchClientes,
+  fetchIntermediarios,
+  fetchPrestamoById,
+  fetchPrestamoInversionistasByPrestamoId,
+  fetchTiposPrestamo,
+  formatDateInput,
+  generateAmortizationSchedule,
+  generateReditosSchedule,
+  toTitleCaseWord,
+} from "../lib/helpers";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Aval, Cliente, Intermediario, TipoPrestamo, PrestamoInversionistaWithDetails, Prestamo, Result, Frequency, PaymentScheduleRow } from "../lib/defintions";
+import {
+  Aval,
+  Cliente,
+  Intermediario,
+  Inversionista,
+  TipoPrestamo,
+  PrestamoInversionistaWithDetails,
+  Prestamo,
+  Result,
+  Frequency,
+  PaymentScheduleRow,
+} from "../lib/defintions";
 import { EntityModal } from "./EntityModal";
 import ClienteForm from "./ClienteForm";
 import { InversionistaEntryModal } from "./InversionistaEntryModal";
@@ -44,22 +66,22 @@ export default function PrestamoForm({
     fecha_fin: "",
   });
   const [loading, setLoading] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [showClienteModal, setShowClienteModal] = useState(false);
-  const [tempCliente, setTempCliente] = useState<Cliente | null>(null);
   const [selectedInversionistas, setSelectedInversionistas] = useState<PrestamoInversionistaWithDetails[]>([]);
   const [showInversionistaModal, setShowInversionistaModal] = useState(false);
   const [showIntermediarioModal, setShowIntermediarioModal] = useState(false);
   const [showPaymentScheduleModal, setShowPaymentScheduleModal] = useState(false);
-  const [tempIntermediario, setTempIntermediario] = useState<Intermediario | null>(null);
   const [showAvalModal, setShowAvalModal] = useState(false);
-  const [tempAval, setTempAval] = useState<Aval | null>(null);
-  const [tipoPrestamoNombre, setTipoPrestamoNombre] = useState("");
   const [frequency, setFrequency] = useState<Frequency>("mensual");
   const [result, setResult] = useState<Result | null>(null);
   const [paymentSchedule, setPaymentSchedule] = useState<PaymentScheduleRow[]>([]);
   const [showSubmitButton, setShowSubmitButton] = useState(false);
+
+  const investorsTouchedRef = useRef(false);
+  const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -71,189 +93,251 @@ export default function PrestamoForm({
 
   const plazoOptions: Frequency[] = ["semanal", "quincenal", "mensual"];
 
-  const generateSchedule = () => {
+  const tipoPrestamoNombre = useMemo(() => {
+    const selectedTipo = tipos_prestamo?.find(
+      (tp: TipoPrestamo) => tp.id.toString() === formData.id_tipo_prestamo
+    );
+    return selectedTipo?.nombre || "";
+  }, [tipos_prestamo, formData.id_tipo_prestamo]);
+
+  useEffect(() => {
+    return () => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+    };
+  }, []);
+
+  const generateSchedule = (): boolean => {
+    setError(null);
     const numericAmount = parseFloat(formData.monto);
     const numericRate = parseFloat(formData.tasa_interes);
-    const numericTerm = formData.plazo;
-    // const fechaInicio = new Date(formData.fecha_inicio);
+    const numericTerm = parseInt(String(formData.plazo), 10);
 
-    // ✅ FIX: Parse date as local timezone
-    const [year, month, day] = formData.fecha_inicio.split('-').map(Number);
+    const [year, month, day] = formData.fecha_inicio.split("-").map(Number);
     const fechaInicio = new Date(year, month - 1, day, 12, 0, 0);
 
-    console.log('Original fecha_inicio string:', formData.fecha_inicio);
-    console.log('Parsed fechaInicio:', fechaInicio);
-    console.log('Formatted for display:', format(fechaInicio, 'yyyy-MM-dd'));
-
-
-    if (isNaN(numericAmount) || isNaN(numericRate) || isNaN(numericTerm)) return;
+    if (isNaN(numericAmount) || numericAmount <= 0) {
+      setError("Agrega al menos un inversionista con un monto mayor a 0.");
+      return false;
+    }
+    if (isNaN(numericRate) || numericRate < 0) {
+      setError("Ingresa una tasa de interés válida (0 o mayor).");
+      return false;
+    }
+    if (isNaN(fechaInicio.getTime())) {
+      setError("Ingresa una fecha de inicio válida.");
+      return false;
+    }
 
     if (tipoPrestamoNombre === "Financiamiento") {
-
-      // ✅ CALCULAR CORRECTAMENTE según frecuencia
-      let periodicRate: number;
-      let totalPayments: number;
-
-      switch (frequency) {
-        case 'mensual':
-          // Para mensual: tasa mensual = tasa anual / 12
-          periodicRate = (numericRate / 100) / 12;
-          totalPayments = numericTerm; // 12 meses = 12 pagos
-          break;
-
-        case 'quincenal':
-          // Para quincenal: tasa quincenal = tasa anual / 24
-          periodicRate = (numericRate / 100) / 24;
-          totalPayments = numericTerm * 2; // 12 meses = 24 quincenas
-          break;
-
-        case 'semanal':
-          // Para semanal: tasa semanal = tasa anual / 52
-          periodicRate = (numericRate / 100) / 52;
-          totalPayments = numericTerm * 4; // 12 meses ≈ 48 semanas
-          break;
+      if (isNaN(numericTerm) || numericTerm < 1) {
+        setError("El plazo debe ser al menos 1 cuota.");
+        return false;
       }
-
-      // Compound amortization payment formula
-      const paymentPerPeriod =
-        numericAmount *
-        (periodicRate * Math.pow(1 + periodicRate, numericTerm)) /
-        (Math.pow(1 + periodicRate, numericTerm) - 1);
-
-      const totalToPay = paymentPerPeriod * numericTerm;
-
-      setResult({
-        totalToPay: totalToPay.toFixed(2),
-        paymentPerPeriod: paymentPerPeriod.toFixed(2),
-      });
 
       const schedule = generateAmortizationSchedule(
         numericAmount,
         numericRate,
-        totalPayments,
+        numericTerm,
         frequency,
         fechaInicio
       );
-      setPaymentSchedule(schedule);
-    } else if (tipoPrestamoNombre === "Reditos") {
-      // Para Réditos, la tasa periódica se calcula de manera mensual (12 periodos al año)
-      // ya que los pagos de interés son typically mensuales incluso si la frecuencia es diferente
-      const periodicRate = (numericRate / 100); // Siempre mensual para cálculo de interés
 
-      // Para Réditos, el "plazo" podría ser indefinido, así que proyectamos un número fijo de periodos
-      const numberOfPeriodsToProject = numericTerm || 6; // Usar el plazo ingresado o 6 periodos por defecto
+      if (schedule.length === 0) {
+        setError("No se pudo generar el cronograma de pagos.");
+        return false;
+      }
 
-      // El pago periódico es solo el interés del periodo
-      const paymentPerPeriod = numericAmount * periodicRate;
-
-      const totalToPay = paymentPerPeriod * numberOfPeriodsToProject; // Esto es solo una proyección
+      const totalToPay = schedule.reduce(
+        (sum, row) => sum + parseFloat(row.monto_cuota),
+        0
+      );
+      const paymentPerPeriod = parseFloat(schedule[0].monto_cuota);
 
       setResult({
         totalToPay: totalToPay.toFixed(2),
         paymentPerPeriod: paymentPerPeriod.toFixed(2),
       });
+      setPaymentSchedule(schedule);
+      return true;
+    } else if (tipoPrestamoNombre === "Reditos") {
+      const numberOfPeriodsToProject =
+        !isNaN(numericTerm) && numericTerm > 0 ? numericTerm : 6;
 
       const schedule = generateReditosSchedule(
         numericAmount,
         numericRate,
         numberOfPeriodsToProject,
         frequency,
-        fechaInicio // Fecha de inicio (puedes ajustar esto según necesites)
+        fechaInicio
       );
-      setPaymentSchedule(schedule);
-    } else {
-      throw new Error('Tipo de préstamo no válido');
-    }
-  }
 
-  useEffect(() => {
-    setShowSubmitButton(prev => {
-      if (prev) {
+      if (schedule.length === 0) {
+        setError("No se pudo generar el cronograma de pagos.");
         return false;
       }
-      return prev;
-    });
-  }, [formData]) // ✅ No need for showSubmitButton in dependencies
+
+      const totalToPay = schedule.reduce(
+        (sum, row) => sum + parseFloat(row.monto_cuota),
+        0
+      );
+      const paymentPerPeriod = parseFloat(schedule[0].monto_cuota);
+
+      setResult({
+        totalToPay: totalToPay.toFixed(2),
+        paymentPerPeriod: paymentPerPeriod.toFixed(2),
+      });
+      setPaymentSchedule(schedule);
+      return true;
+    } else {
+      setError("Selecciona un tipo de préstamo válido.");
+      return false;
+    }
+  };
 
   useEffect(() => {
+    setShowSubmitButton((prev) => (prev ? false : prev));
+  }, [formData]);
+
+  useEffect(() => {
+    if (id && !investorsTouchedRef.current) return;
+
     const total = selectedInversionistas.reduce((sum, inv) => {
-      return sum + parseFloat(inv.monto_invertido);
+      return sum + (parseFloat(inv.monto_invertido) || 0);
     }, 0);
 
     setMontoInvertido(total);
-  }, [selectedInversionistas]);
+  }, [selectedInversionistas, id]);
 
-  // Update formData when montoInvertido changes
+  // Update formData when montoInvertido changes (only when user edits investors or creates a loan)
   useEffect(() => {
-    setFormData(prev => ({
-      ...prev,
-      monto: String(montoInvertido),
-      saldo: String(montoInvertido), // Keep saldo in sync
-    }));
-  }, [montoInvertido]);
+    if (id && !investorsTouchedRef.current) return;
+
+    setFormData((prev) => {
+      const prevMonto = parseFloat(prev.monto) || 0;
+      const prevSaldo = parseFloat(prev.saldo) || 0;
+      const paidDown = id ? Math.max(0, prevMonto - prevSaldo) : 0;
+      const nextSaldo = Math.max(0, montoInvertido - paidDown);
+      return {
+        ...prev,
+        monto: String(montoInvertido),
+        saldo: String(nextSaldo),
+      };
+    });
+  }, [montoInvertido, id]);
 
   useEffect(() => {
-    if (id) {
-      fetchPrestamoById(id)
-        .then((data) => {
-          if (!data) {
-            setError("Préstamo no encontrado.");
-            return;
-          }
+    if (!id) return;
+    let active = true;
 
-          const formattedDateInicio = data.fecha_inicio
-            ? new Date(data.fecha_inicio).toISOString().split("T")[0]
-            : "";
+    Promise.all([
+      fetchPrestamoById(id),
+      fetchPrestamoInversionistasByPrestamoId(id),
+    ])
+      .then(([data, prestamoInvs]) => {
+        if (!active) return;
+        if (!data) {
+          setError("Préstamo no encontrado.");
+          return;
+        }
 
-          const formattedDateFin = data.fecha_fin
-            ? new Date(data.fecha_fin).toISOString().split("T")[0]
-            : "";
+        const formattedDateInicio = formatDateInput(data.fecha_inicio);
+        const formattedDateFin = formatDateInput(data.fecha_fin);
+        const normalizedFreq = (
+          data.periodicidad ? data.periodicidad.toLowerCase() : "mensual"
+        ) as Frequency;
+        const rateDecimal = parseFloat(String(data.tasa_interes ?? "0"));
+        const ratePercent = isNaN(rateDecimal)
+          ? ""
+          : String(parseFloat((rateDecimal * 100).toFixed(4)));
 
-          setFormData({
-            id_cliente: String(data.id_cliente) ?? "",
-            id_tipo_prestamo: String(data.id_tipo_prestamo) ?? "",
-            id_intermediario: String(data.id_intermediario) ?? "",
-            id_aval: String(data.id_aval) ?? "",
-            monto: data.monto ?? "",
-            tasa_interes: data.tasa_interes ?? "",
-            periodicidad: data.periodicidad ?? "",
-            plazo: data.plazo ?? 0,
-            saldo: data.saldo ?? "",
-            fecha_inicio: formattedDateInicio,
-            fecha_fin: formattedDateFin,
-          });
-        })
-        .catch((err) => {
-          console.error(err);
-          setError("Error al obtener datos del préstamo.")
+        setFrequency(
+          plazoOptions.includes(normalizedFreq) ? normalizedFreq : "mensual"
+        );
+        setMontoInvertido(parseFloat(String(data.monto ?? "0")) || 0);
+
+        setFormData({
+          id_cliente: data.id_cliente != null ? String(data.id_cliente) : "",
+          id_tipo_prestamo:
+            data.id_tipo_prestamo != null ? String(data.id_tipo_prestamo) : "",
+          id_intermediario:
+            data.id_intermediario != null ? String(data.id_intermediario) : "",
+          id_aval: data.id_aval != null ? String(data.id_aval) : "",
+          monto: data.monto != null ? String(data.monto) : "0",
+          tasa_interes: ratePercent,
+          periodicidad: plazoOptions.includes(normalizedFreq)
+            ? normalizedFreq
+            : "",
+          plazo: Number(data.plazo ?? 0),
+          saldo: data.saldo != null ? String(data.saldo) : "0",
+          fecha_inicio: formattedDateInicio,
+          fecha_fin: formattedDateFin,
         });
-    }
+
+        if (prestamoInvs && prestamoInvs.length > 0) {
+          setSelectedInversionistas(
+            prestamoInvs.map((pi) => ({
+              id_inversionista: pi.id_inversionista,
+              monto_invertido: String(pi.monto_invertido),
+              ganancia_inversionista: String(pi.ganancia_inversionista),
+              ganancia_administrador: String(pi.ganancia_administrador),
+              inversionista: {
+                id: pi.id_inversionista,
+                nombre_completo:
+                  pi.nombre_completo || `ID: ${pi.id_inversionista}`,
+                email: pi.email ?? null,
+                fecha_registro: null,
+                saldo: "0",
+                created_at: "",
+                updated_at: "",
+              } as Inversionista,
+            }))
+          );
+        }
+      })
+      .catch((err) => {
+        if (!active) return;
+        console.error(err);
+        setError("Error al obtener datos del préstamo.");
+      });
+
+    return () => {
+      active = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleChange = (
+    e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>
+  ) => {
     const { name, value } = e.target;
 
-    // if (name === "monto") {
-    //   setFormData((prev) => ({
-    //     ...prev,
-    //     monto: value,
-    //     saldo: value, // sync hidden field
-    //   }));
-    // } else
     if (name === "id_tipo_prestamo") {
-      const selectedTipo = tipos_prestamo?.find((tp: TipoPrestamo) => tp.id.toString() === value);
+      const selectedTipo = tipos_prestamo?.find(
+        (tp: TipoPrestamo) => tp.id.toString() === value
+      );
       const isReditos = selectedTipo?.nombre === "Reditos";
-      setTipoPrestamoNombre(selectedTipo?.nombre || "");
+
+      if (isReditos) {
+        setFrequency("mensual");
+      }
 
       setFormData((prev) => ({
         ...prev,
         id_tipo_prestamo: value,
-        periodicidad: isReditos ? "mensual" : value,
+        periodicidad: isReditos ? "mensual" : prev.periodicidad || "",
         plazo: isReditos ? 0 : prev.plazo,
       }));
     } else if (name === "periodicidad") {
       setFormData((prev) => ({ ...prev, periodicidad: value }));
-      setFrequency(value.toLowerCase() as Frequency)
+      if (value) {
+        setFrequency(value.toLowerCase() as Frequency);
+      }
+    } else if (name === "plazo") {
+      const parsed = value === "" ? 0 : parseInt(value, 10);
+      setFormData((prev) => ({
+        ...prev,
+        plazo: isNaN(parsed) ? 0 : parsed,
+      }));
     } else {
       setFormData((prev) => ({ ...prev, [name]: value }));
     }
@@ -261,6 +345,7 @@ export default function PrestamoForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading || submitted) return;
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -268,99 +353,90 @@ export default function PrestamoForm({
     setShowPaymentScheduleModal(false);
 
     try {
-      const method = id ? "PUT" : "POST";
+      const montoNum = parseFloat(formData.monto);
+      if (isNaN(montoNum) || montoNum <= 0) {
+        throw new Error("El monto del préstamo debe ser mayor a 0.");
+      }
 
-      // 1. Crear el préstamo
+      const inversionistasPayload = selectedInversionistas.map((inv) => ({
+        id_inversionista: inv.id_inversionista,
+        monto_invertido: inv.monto_invertido,
+        ganancia_inversionista: inv.ganancia_inversionista,
+        ganancia_administrador: inv.ganancia_administrador,
+      }));
+
+      const cronogramaPayload =
+        !id && paymentSchedule.length > 0
+          ? paymentSchedule.map((pago) => {
+              const saldoCapitalInicial = parseFloat(
+                pago.saldo_capital_inicial
+              );
+              const pagoCapital = parseFloat(pago.pago_capital);
+              const pagoInteres = parseFloat(pago.pago_interes);
+              const montoCuotaExacto = parseFloat(
+                (pagoCapital + pagoInteres).toFixed(2)
+              );
+              const saldoCapitalFinalExacto = parseFloat(
+                (saldoCapitalInicial - pagoCapital).toFixed(2)
+              );
+
+              return {
+                numero_cuota: pago.numero_cuota,
+                fecha_limite: pago.fecha_limite,
+                saldo_capital_inicial: saldoCapitalInicial,
+                pago_capital: pagoCapital,
+                pago_interes: pagoInteres,
+                monto_cuota: montoCuotaExacto,
+                saldo_capital_final: saldoCapitalFinalExacto,
+                estado: "pendiente",
+              };
+            })
+          : undefined;
+
+      const method = id ? "PUT" : "POST";
       const response = await fetch(
         id ? `/api/prestamo/${id}` : "/api/prestamo",
         {
           method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(formData),
+          body: JSON.stringify({
+            ...formData,
+            inversionistas:
+              !id || investorsTouchedRef.current
+                ? inversionistasPayload
+                : undefined,
+            cronogramaPagos: cronogramaPayload,
+          }),
         }
       );
 
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || "Error guardando el préstamo");
-
-      const id_prestamo = result.prestamo?.id || result.id;
-
-      // 2. Ejecutar todas las operaciones en paralelo usando Promise.all
-      const operations = [];
-
-      // 2a. Crear registros de prestamo-inversionista
-      for (const selectedInversionista of selectedInversionistas) {
-        operations.push(
-          fetch(`/api/prestamo-inversionista/${id_prestamo}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              id_inversionista: selectedInversionista.id_inversionista,
-              monto_invertido: selectedInversionista.monto_invertido,
-              ganancia_inversionista: selectedInversionista.ganancia_inversionista,
-              ganancia_administrador: selectedInversionista.ganancia_administrador
-            }),
-          })
-        );
+      const responseData = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(responseData.error || "Error guardando el préstamo");
       }
 
-      // 2b. Crear cronograma de pagos (solo si no es edición y hay schedule)
-      if (!id && paymentSchedule.length > 0) {
-        const cronogramaData = {
-          cronogramaPagos: paymentSchedule.map(pago => {
-            const saldoCapitalInicial = parseFloat(pago.saldo_capital_inicial);
-            const pagoCapital = parseFloat(pago.pago_capital);
-            const pagoInteres = parseFloat(pago.pago_interes);
-
-            // Calcular el monto_cuota exacto sumando y redondeando
-            const montoCuotaExacto = parseFloat((pagoCapital + pagoInteres).toFixed(2));
-
-            // Recalcular el saldo final exacto
-            const saldoCapitalFinalExacto = parseFloat((saldoCapitalInicial - pagoCapital).toFixed(2));
-
-            return {
-              numero_cuota: pago.numero_cuota,
-              fecha_limite: pago.fecha_limite,
-              saldo_capital_inicial: saldoCapitalInicial,
-              pago_capital: pagoCapital,
-              pago_interes: pagoInteres,
-              monto_cuota: montoCuotaExacto, // Usar la suma exacta
-              saldo_capital_final: saldoCapitalFinalExacto, // Usar el cálculo exacto
-              estado: "pendiente"
-            };
-          })
-        };
-
-        operations.push(
-          fetch(`/api/cronograma-pagos/${id_prestamo}`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(cronogramaData),
-          })
-        );
+      await queryClient.invalidateQueries({ queryKey: ["prestamo"] });
+      if (id) {
+        await queryClient.invalidateQueries({ queryKey: ["prestamo", id] });
+        await queryClient.invalidateQueries({
+          queryKey: ["prestamo-inversionista", id],
+        });
       }
 
-      // 3. Ejecutar todas las operaciones en paralelo
-      const responses = await Promise.all(operations);
-
-      // 4. Verificar que todas las respuestas sean exitosas
-      for (const response of responses) {
-        if (!response.ok) {
-          const errorResult = await response.json();
-          throw new Error(errorResult.error || "Error en operación secundaria");
-        }
-      }
-
-      setSuccess(id ? "Préstamo modificado exitosamente" : "Préstamo creado exitosamente");
+      setSubmitted(true);
+      setSuccess(
+        id
+          ? "Préstamo modificado exitosamente"
+          : "Préstamo creado exitosamente"
+      );
 
       if (onSave) {
-        onSave(result as Prestamo);
+        onSave((responseData.prestamo ?? responseData) as Prestamo);
       } else {
-        setTimeout(() => {
+        redirectTimerRef.current = setTimeout(() => {
           router.push("/prestamo");
-        }, 1500);
+        }, 1200);
       }
-
     } catch (err: unknown) {
       if (err instanceof Error) {
         setError(err.message || "Ocurrió un error");
@@ -373,53 +449,34 @@ export default function PrestamoForm({
   };
 
   const handleClienteSave = (cliente: Cliente) => {
-    // Invalidate the query to refetch the updated list of clientes
     queryClient.invalidateQueries({ queryKey: ["cliente"] });
-
-    // Select the new cliente in the form
     setFormData((prev) => ({
       ...prev,
       id_cliente: cliente.id.toString(),
     }));
-
-    // Close the modal and reset tempCliente
-    setTempCliente(null);
     setShowClienteModal(false);
   };
 
   const removeInversionista = (index: number) => {
-    setSelectedInversionistas((prev) =>
-      prev.filter((_, i) => i !== index)
-    );
+    investorsTouchedRef.current = true;
+    setSelectedInversionistas((prev) => prev.filter((_, i) => i !== index));
   };
 
   const handleIntermediarioSave = (intermediario: Intermediario) => {
-    // Invalidate the query to refetch the updated list of intermediarios
     queryClient.invalidateQueries({ queryKey: ["intermediario"] });
-
-    // Select the new intermediarios in the form
     setFormData((prev) => ({
       ...prev,
       id_intermediario: intermediario.id.toString(),
     }));
-
-    // Close the modal and reset tempIntermediarios
-    setTempIntermediario(null);
     setShowIntermediarioModal(false);
   };
 
   const handleAvalSave = (aval: Aval) => {
-    // Invalidate the query to refetch the updated list of avales
     queryClient.invalidateQueries({ queryKey: ["aval"] });
-
-    // Select the new aval in the form
     setFormData((prev) => ({
       ...prev,
       id_aval: aval.id.toString(),
     }));
-
-    // Close the modal and reset tempAval
-    setTempAval(null);
     setShowAvalModal(false);
   };
 
@@ -723,6 +780,7 @@ export default function PrestamoForm({
                   type="number"
                   name="tasa_interes"
                   step="0.01"
+                  min="0"
                   value={formData.tasa_interes}
                   onChange={handleChange}
                   required
@@ -760,11 +818,23 @@ export default function PrestamoForm({
 
             {/* Plazo */}
             <div>
-              <label className="block text-sm font-medium text-gray-700 mb-1">Plazo</label>
+              <label className="block text-sm font-medium text-gray-700 mb-1">
+                Plazo
+                {tipoPrestamoNombre !== "Reditos" && formData.periodicidad
+                  ? ` (${
+                      frequency === "semanal"
+                        ? "semanas"
+                        : frequency === "quincenal"
+                        ? "quincenas"
+                        : "meses"
+                    })`
+                  : ""}
+              </label>
               <input
                 type="number"
                 name="plazo"
                 step="1"
+                min={tipoPrestamoNombre === "Reditos" ? 0 : 1}
                 value={formData.plazo}
                 onChange={handleChange}
                 disabled={tipoPrestamoNombre === "Reditos"}
@@ -779,7 +849,7 @@ export default function PrestamoForm({
               type="hidden"
               step="0.01"
               name="saldo"
-              value={formData.monto}
+              value={formData.saldo}
               required
             />
 
@@ -804,19 +874,28 @@ export default function PrestamoForm({
           <button
             className="px-6 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             type="button"
-            disabled={!formData.id_tipo_prestamo || !formData.monto || !formData.tasa_interes || !formData.periodicidad || (formData.plazo === undefined || formData.plazo === null || isNaN(formData.plazo)) || !formData.fecha_inicio}
+            disabled={
+              !formData.id_tipo_prestamo ||
+              !(parseFloat(formData.monto) > 0) ||
+              formData.tasa_interes === "" ||
+              !formData.periodicidad ||
+              (tipoPrestamoNombre !== "Reditos" &&
+                (!formData.plazo || Number(formData.plazo) < 1)) ||
+              !formData.fecha_inicio
+            }
             onClick={() => {
-              generateSchedule();
-              setShowPaymentScheduleModal(true);
+              if (generateSchedule()) {
+                setShowPaymentScheduleModal(true);
+              }
             }}
           >
             Ver cronograma de pagos
           </button>
-          {showSubmitButton && (
+          {(showSubmitButton || Boolean(id)) && (
             <button
               type="submit"
-              className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 disabled:bg-gray-300 disabled:cursor-not-allowed cursor-pointer"
-              disabled={loading || !paymentSchedule?.length}
+              className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 disabled:bg-gray-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
+              disabled={loading || submitted || (!id && !paymentSchedule?.length)}
             >
               {loading ? "Guardando..." : id ? "Guardar Cambios" : "Registrar"}
             </button>
@@ -829,12 +908,13 @@ export default function PrestamoForm({
         visible={showClienteModal}
         onClose={() => setShowClienteModal(false)}
         onSave={handleClienteSave}
-        initialData={tempCliente ?? undefined}
         FormComponent={ClienteForm}
       />
       {showInversionistaModal && (
         <InversionistaEntryModal
+          excludeIds={selectedInversionistas.map((i) => i.id_inversionista)}
           onSave={(entry) => {
+            investorsTouchedRef.current = true;
             setSelectedInversionistas([...selectedInversionistas, entry]);
             setShowInversionistaModal(false);
           }}
@@ -845,14 +925,12 @@ export default function PrestamoForm({
         visible={showIntermediarioModal}
         onClose={() => setShowIntermediarioModal(false)}
         onSave={handleIntermediarioSave}
-        initialData={tempIntermediario ?? undefined}
         FormComponent={IntermediarioForm}
       />
       <EntityModal
         visible={showAvalModal}
         onClose={() => setShowAvalModal(false)}
         onSave={handleAvalSave}
-        initialData={tempAval ?? undefined}
         FormComponent={AvalForm}
       />
       {showPaymentScheduleModal && (
