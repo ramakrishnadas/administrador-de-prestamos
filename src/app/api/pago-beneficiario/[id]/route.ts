@@ -7,7 +7,9 @@ import {
   parseJsonBody,
   parsePositiveInt,
   requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -61,8 +63,8 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -255,6 +257,24 @@ export async function PATCH(
           RETURNING *;
         `;
 
+        await logAudit(client, auth.user, {
+          accion: "liquidar",
+          entidad: "pago_beneficiario",
+          entidad_id: payoutId,
+          descripcion: `Liquidó $${Number(pb.monto_total).toFixed(2)} (${finalEstado}) para ${pb.tipo_beneficiario} en préstamo #${pb.id_prestamo}`,
+          detalles: {
+            id_prestamo: pb.id_prestamo,
+            tipo_beneficiario: pb.tipo_beneficiario,
+            monto_capital: montoCapital,
+            monto_ganancia: montoGanancia,
+            estado: finalEstado,
+            destino_capital: destinoCapital,
+            destino_ganancia: destinoGanancia,
+            metodo_de_pago: anyCashPaid ? metodo : "",
+            referencia,
+          },
+        });
+
         await client.sql`COMMIT`;
         return NextResponse.json(updatedRes.rows[0]);
       }
@@ -324,6 +344,18 @@ export async function PATCH(
           RETURNING *;
         `;
 
+        await logAudit(client, auth.user, {
+          accion: "revertir",
+          entidad: "pago_beneficiario",
+          entidad_id: payoutId,
+          descripcion: `Revirtió liquidación #${payoutId} ($${Number(pb.monto_total).toFixed(2)}) a pendiente en préstamo #${pb.id_prestamo}`,
+          detalles: {
+            id_prestamo: pb.id_prestamo,
+            estado_anterior: pb.estado,
+            monto_total: pb.monto_total,
+          },
+        });
+
         await client.sql`COMMIT`;
         return NextResponse.json(updatedRes.rows[0]);
       }
@@ -349,6 +381,14 @@ export async function PATCH(
           WHERE id = ${payoutId}
           RETURNING *;
         `;
+
+        await logAudit(client, auth.user, {
+          accion: "cancelar",
+          entidad: "pago_beneficiario",
+          entidad_id: payoutId,
+          descripcion: `Canceló liquidación #${payoutId} ($${Number(pb.monto_total).toFixed(2)}) en préstamo #${pb.id_prestamo}`,
+          detalles: { id_prestamo: pb.id_prestamo, notas },
+        });
 
         await client.sql`COMMIT`;
         return NextResponse.json(updatedRes.rows[0]);

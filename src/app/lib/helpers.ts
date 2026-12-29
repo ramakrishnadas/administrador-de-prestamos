@@ -1,4 +1,5 @@
 import {
+  AuditLogEntry,
   Aval,
   Cliente,
   CronogramaPagos,
@@ -16,6 +17,7 @@ import {
   TipoComisionIntermediario,
   TipoMovimientoInversionista,
   TipoPrestamo,
+  Usuario,
 } from "./defintions";
 
 async function fetchJson<T>(url: string, fallbackError: string): Promise<T> {
@@ -166,6 +168,94 @@ export const fetchPagosBeneficiario = (filters?: {
     "Error al obtener liquidaciones"
   );
 };
+
+export const fetchUsuarios = (): Promise<Usuario[]> =>
+  fetchJson<Usuario[]>("/api/usuario", "Error al obtener usuarios");
+
+export const fetchAuditLogs = (filters?: {
+  id_usuario?: string | number;
+  entidad?: string;
+  accion?: string;
+  limit?: number;
+}): Promise<AuditLogEntry[]> => {
+  const params = new URLSearchParams();
+  if (filters?.id_usuario !== undefined && filters.id_usuario !== "")
+    params.set("id_usuario", String(filters.id_usuario));
+  if (filters?.entidad) params.set("entidad", filters.entidad);
+  if (filters?.accion) params.set("accion", filters.accion);
+  if (filters?.limit) params.set("limit", String(filters.limit));
+  const qs = params.toString();
+  return fetchJson<AuditLogEntry[]>(
+    `/api/actividad${qs ? `?${qs}` : ""}`,
+    "Error al obtener bitácora de actividad"
+  );
+};
+
+export function formatDateTimeString(
+  dateInput: string | Date | null | undefined
+): string {
+  if (!dateInput) return "—";
+  const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+  if (isNaN(d.getTime())) return "—";
+  const day = String(d.getDate()).padStart(2, "0");
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const year = d.getFullYear();
+  const hours = String(d.getHours()).padStart(2, "0");
+  const minutes = String(d.getMinutes()).padStart(2, "0");
+  return `${day}/${month}/${year} ${hours}:${minutes}`;
+}
+
+export function getAuditAccionLabel(accion: string): string {
+  switch (accion) {
+    case "crear":
+      return "Creó";
+    case "editar":
+      return "Editó";
+    case "eliminar":
+      return "Eliminó";
+    case "registrar_pago":
+      return "Registró pago";
+    case "liquidar":
+      return "Liquidó";
+    case "revertir":
+      return "Revirtió";
+    case "cancelar":
+      return "Canceló";
+    case "deposito":
+      return "Depósito";
+    case "retiro":
+      return "Retiro";
+    case "ajuste":
+      return "Ajuste";
+    default:
+      return accion;
+  }
+}
+
+export function getAuditEntidadLabel(entidad: string): string {
+  switch (entidad) {
+    case "prestamo":
+      return "Préstamo";
+    case "pago":
+      return "Pago";
+    case "pago_beneficiario":
+      return "Liquidación";
+    case "movimiento_inversionista":
+      return "Capital Inv.";
+    case "cliente":
+      return "Cliente";
+    case "inversionista":
+      return "Inversionista";
+    case "intermediario":
+      return "Intermediario";
+    case "aval":
+      return "Aval";
+    case "usuario":
+      return "Usuario";
+    default:
+      return entidad;
+  }
+}
 
 export function formatCurrency(value: string | number | null | undefined): string {
   const num = typeof value === "number" ? value : parseFloat(String(value ?? "0"));

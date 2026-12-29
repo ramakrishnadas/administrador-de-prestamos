@@ -3,7 +3,9 @@ import {
   handleApiError,
   parseJsonBody,
   requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 import { db, sql } from "@vercel/postgres";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -56,8 +58,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -105,6 +107,14 @@ export async function POST(request: Request) {
           );
         `;
       }
+
+      await logAudit(client, auth.user, {
+        accion: "crear",
+        entidad: "inversionista",
+        entidad_id: created.id,
+        descripcion: `Creó inversionista ${nombre_completo} (Saldo inicial: $${saldoRounded.toFixed(2)})`,
+        detalles: { email: normalizedEmail, saldo: saldoRounded },
+      });
 
       await client.sql`COMMIT`;
       return NextResponse.json(created, { status: 201 });

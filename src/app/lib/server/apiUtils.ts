@@ -11,12 +11,40 @@ export class HttpError extends Error {
   }
 }
 
+export type AuthUser = {
+  id: number | null;
+  nombre: string;
+  email: string;
+};
+
 export async function requireAuth(): Promise<NextResponse | null> {
   const session = await getServerSession(authOptions);
   if (!session) {
     return NextResponse.json({ error: "No autorizado" }, { status: 401 });
   }
   return null;
+}
+
+export async function requireAuthUser(): Promise<
+  { ok: true; user: AuthUser } | { ok: false; response: NextResponse }
+> {
+  const session = await getServerSession(authOptions);
+  if (!session || !session.user) {
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "No autorizado" }, { status: 401 }),
+    };
+  }
+  const rawId = (session.user as { id?: string | number }).id;
+  const parsedId = parsePositiveInt(rawId);
+  return {
+    ok: true,
+    user: {
+      id: parsedId,
+      nombre: session.user.name?.trim() || session.user.email?.trim() || "Administrador",
+      email: session.user.email?.trim().toLowerCase() || "",
+    },
+  };
 }
 
 export function parsePositiveInt(value: unknown): number | null {

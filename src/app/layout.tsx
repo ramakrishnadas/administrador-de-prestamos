@@ -33,7 +33,7 @@ export default async function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased bg-slate-50`}
       >
-        <Providers>
+        <Providers session={session}>
           <AppShell session={!!session} user={session?.user}>
             {children}
           </AppShell>

@@ -6,7 +6,9 @@ import {
   parseJsonBody,
   parsePositiveInt,
   requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 import { z } from "zod";
 
 const intermediarioSchema = z.object({
@@ -50,8 +52,8 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   try {
     const { id } = await params;
@@ -91,6 +93,14 @@ export async function PUT(
       );
     }
 
+    await logAudit(null, auth.user, {
+      accion: "editar",
+      entidad: "intermediario",
+      entidad_id: parsedId,
+      descripcion: `Editó intermediario ${nombre_completo}`,
+      detalles: { nro_telefono, email: normalizedEmail },
+    });
+
     return NextResponse.json(data.rows[0]);
   } catch (error) {
     return handleApiError(error, "Error updating intermediario");
@@ -101,8 +111,8 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   try {
     const { id } = await params;
@@ -111,8 +121,8 @@ export async function DELETE(
       return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
     }
 
-    const data = await sql`
-      DELETE FROM intermediario WHERE id = ${parsedId} RETURNING id;
+    const data = await sql<{ id: number; nombre_completo: string }>`
+      DELETE FROM intermediario WHERE id = ${parsedId} RETURNING id, nombre_completo;
     `;
     if (data.rows.length === 0) {
       return NextResponse.json(
@@ -120,6 +130,13 @@ export async function DELETE(
         { status: 404 }
       );
     }
+
+    await logAudit(null, auth.user, {
+      accion: "eliminar",
+      entidad: "intermediario",
+      entidad_id: parsedId,
+      descripcion: `Eliminó intermediario ${data.rows[0].nombre_completo}`,
+    });
 
     return NextResponse.json({ message: "Intermediario deleted successfully" });
   } catch (error) {

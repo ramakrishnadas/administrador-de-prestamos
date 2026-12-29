@@ -49,6 +49,18 @@ const QUICK_LINKS = [
     href: "/calculadora",
     action: "Abrir calculadora",
   },
+  {
+    title: "Usuarios",
+    description: "Crea y administra las cuentas de administradores del sistema.",
+    href: "/usuario",
+    action: "Ver usuarios",
+  },
+  {
+    title: "Actividad",
+    description: "Consulta la bitácora de cambios, pagos y operaciones por administrador.",
+    href: "/actividad",
+    action: "Ver bitácora",
+  },
 ];
 
 export default function Home() {

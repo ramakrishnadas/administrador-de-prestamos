@@ -3,7 +3,9 @@ import {
   handleApiError,
   parseJsonBody,
   requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 import { sql } from "@vercel/postgres";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
@@ -32,8 +34,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   try {
     const parsedBody = await parseJsonBody(request);
@@ -56,7 +58,15 @@ export async function POST(request: Request) {
       VALUES (${nombre_completo}, ${normalizedEmail}, ${hashedPassword})
       RETURNING id, nombre_completo, email, created_at, updated_at;
     `;
-    return NextResponse.json(data.rows[0], { status: 201 });
+    const created = data.rows[0];
+    await logAudit(null, auth.user, {
+      accion: "crear",
+      entidad: "usuario",
+      entidad_id: created.id,
+      descripcion: `Creó usuario administrador ${nombre_completo} (${normalizedEmail})`,
+      detalles: { nombre_completo, email: normalizedEmail },
+    });
+    return NextResponse.json(created, { status: 201 });
   } catch (error) {
     return handleApiError(error, "Error creating usuario");
   }

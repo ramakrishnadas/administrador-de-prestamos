@@ -6,16 +6,17 @@ import {
   HttpError,
   parseJsonBody,
   parsePositiveInt,
-  requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 import { round2 } from "@/app/lib/server/commissionUtils";
 
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id_prestamo: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -336,6 +337,22 @@ export async function POST(
           `;
         }
       }
+
+      await logAudit(client, auth.user, {
+        accion: "registrar_pago",
+        entidad: "pago",
+        entidad_id: createdPagoId,
+        descripcion: `Registró pago de cuota #${cuotaNum} ($${montoTotalNum.toFixed(2)}) en préstamo #${prestamoId}`,
+        detalles: {
+          id_prestamo: prestamoId,
+          numero_cuota: cuotaNum,
+          monto_total: montoTotalNum,
+          monto_capital: effectiveCapital,
+          monto_interes: montoInteresNum,
+          metodo_de_pago: metodo,
+          fecha: fechaStr,
+        },
+      });
 
       await client.sql`COMMIT`;
 

@@ -225,3 +225,39 @@ export type MovimientoInversionista = {
   inversionista_nombre?: string;
   cliente_nombre?: string | null;
 };
+
+export type AuditAccion =
+  | "crear"
+  | "editar"
+  | "eliminar"
+  | "registrar_pago"
+  | "liquidar"
+  | "revertir"
+  | "cancelar"
+  | "deposito"
+  | "retiro"
+  | "ajuste";
+
+export type AuditEntidad =
+  | "prestamo"
+  | "pago"
+  | "pago_beneficiario"
+  | "movimiento_inversionista"
+  | "cliente"
+  | "inversionista"
+  | "intermediario"
+  | "aval"
+  | "usuario";
+
+export type AuditLogEntry = {
+  id: number;
+  id_usuario: number | null;
+  usuario_nombre: string;
+  usuario_email: string;
+  accion: AuditAccion | string;
+  entidad: AuditEntidad | string;
+  entidad_id: number | null;
+  descripcion: string;
+  detalles: Record<string, unknown> | null;
+  created_at: string | Date;
+};

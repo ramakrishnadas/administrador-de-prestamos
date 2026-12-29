@@ -225,6 +225,21 @@ CREATE TABLE IF NOT EXISTS movimiento_inversionista (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 13. Bitácora de Actividad Administrativa (Audit Log)
+-- Registro inmutable de acciones realizadas por los administradores.
+CREATE TABLE IF NOT EXISTS audit_log (
+  id SERIAL PRIMARY KEY,
+  id_usuario INT REFERENCES usuario(id) ON DELETE SET NULL,
+  usuario_nombre TEXT NOT NULL,
+  usuario_email TEXT NOT NULL,
+  accion TEXT NOT NULL,
+  entidad TEXT NOT NULL,
+  entidad_id INT,
+  descripcion TEXT NOT NULL,
+  detalles JSONB,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- =============================================================================
 -- Indexes on Foreign Keys & Frequent Query Columns
 -- =============================================================================
@@ -245,6 +260,10 @@ CREATE INDEX IF NOT EXISTS idx_pago_beneficiario_id_pago ON pago_beneficiario(id
 CREATE INDEX IF NOT EXISTS idx_mov_inv_id_inversionista_fecha ON movimiento_inversionista(id_inversionista, fecha DESC);
 CREATE INDEX IF NOT EXISTS idx_mov_inv_id_prestamo ON movimiento_inversionista(id_prestamo);
 CREATE INDEX IF NOT EXISTS idx_mov_inv_id_pago_beneficiario ON movimiento_inversionista(id_pago_beneficiario);
+CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_log_id_usuario ON audit_log(id_usuario);
+CREATE INDEX IF NOT EXISTS idx_audit_log_entidad ON audit_log(entidad);
+CREATE INDEX IF NOT EXISTS idx_audit_log_accion ON audit_log(accion);
 
 -- =============================================================================
 -- Reporting View: Live Investor Capital & Payout Summary

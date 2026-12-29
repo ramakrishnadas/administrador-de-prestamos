@@ -4,16 +4,17 @@ import {
   handleApiError,
   HttpError,
   parsePositiveInt,
-  requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 import { round2 } from "@/app/lib/server/commissionUtils";
 
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id_prestamo: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -104,6 +105,17 @@ export async function DELETE(
       const deletedPrestamo = await client.sql`
         DELETE FROM prestamo WHERE id = ${prestamoId} RETURNING *;
       `;
+
+      await logAudit(client, auth.user, {
+        accion: "eliminar",
+        entidad: "prestamo",
+        entidad_id: prestamoId,
+        descripcion: `Eliminó préstamo #${prestamoId} (Monto: $${Number(deletedPrestamo.rows[0]?.monto ?? 0).toFixed(2)})`,
+        detalles: {
+          monto: deletedPrestamo.rows[0]?.monto,
+          saldo: deletedPrestamo.rows[0]?.saldo,
+        },
+      });
 
       await client.sql`COMMIT`;
 

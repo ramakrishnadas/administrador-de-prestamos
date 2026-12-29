@@ -9,7 +9,9 @@ import {
   parseOptionalPositiveInt,
   parsePositiveInt,
   requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 import {
   parseDiasPagoParam,
   parseIntermediarioCommission,
@@ -60,8 +62,8 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -410,6 +412,21 @@ export async function PUT(
         }
       }
 
+      await logAudit(client, auth.user, {
+        accion: "editar",
+        entidad: "prestamo",
+        entidad_id: parsedId,
+        descripcion: `Editó préstamo #${parsedId} (Monto: $${montoNum.toFixed(2)}, Saldo: $${saldoNum.toFixed(2)})`,
+        detalles: {
+          id_cliente: clienteId,
+          monto: montoNum,
+          saldo: saldoNum,
+          tasa_interes: tasaPercent,
+          periodicidad: periodicidadTitleCase,
+          dias_pago: diasPagoNormalized,
+        },
+      });
+
       await client.sql`COMMIT`;
 
       return NextResponse.json({ prestamo: data.rows[0] }, { status: 200 });
@@ -432,8 +449,8 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -505,6 +522,13 @@ export async function DELETE(
       await client.sql`DELETE FROM pago WHERE id_prestamo = ${parsedId};`;
       await client.sql`DELETE FROM prestamo_inversionista WHERE id_prestamo = ${parsedId};`;
       await client.sql`DELETE FROM prestamo WHERE id = ${parsedId};`;
+
+      await logAudit(client, auth.user, {
+        accion: "eliminar",
+        entidad: "prestamo",
+        entidad_id: parsedId,
+        descripcion: `Eliminó préstamo #${parsedId}`,
+      });
 
       await client.sql`COMMIT`;
       return NextResponse.json({ message: "Prestamo deleted successfully" });

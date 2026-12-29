@@ -8,7 +8,9 @@ import {
   parseJsonBody,
   parsePositiveInt,
   requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 import { round2 } from "@/app/lib/server/commissionUtils";
 
 export async function GET(
@@ -43,8 +45,8 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   try {
     const { id } = await params;
@@ -119,6 +121,21 @@ export async function PUT(
       return NextResponse.json({ error: "Pago not found" }, { status: 404 });
     }
 
+    await logAudit(null, auth.user, {
+      accion: "editar",
+      entidad: "pago",
+      entidad_id: pagoId,
+      descripcion: `Editó pago #${pagoId} del préstamo #${prestamoId} ($${totalNum.toFixed(2)})`,
+      detalles: {
+        id_prestamo: prestamoId,
+        monto_total: totalNum,
+        monto_capital: capitalNum,
+        monto_interes: interesNum,
+        metodo_de_pago: metodo,
+        fecha,
+      },
+    });
+
     return NextResponse.json(data.rows[0]);
   } catch (error) {
     return handleApiError(error, "Error updating pago");
@@ -129,8 +146,8 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -260,6 +277,18 @@ export async function DELETE(
       if (deleteResult.rows.length === 0) {
         throw new HttpError(500, "Error al eliminar el registro de pago");
       }
+
+      await logAudit(client, auth.user, {
+        accion: "eliminar",
+        entidad: "pago",
+        entidad_id: pagoId,
+        descripcion: `Eliminó pago #${pagoId} ($${Number(paymentResult.rows[0].monto_total ?? 0).toFixed(2)}) del préstamo #${prestamoId}`,
+        detalles: {
+          id_prestamo: prestamoId,
+          monto_total: paymentResult.rows[0].monto_total,
+          monto_capital: montoCapitalNum,
+        },
+      });
 
       await client.sql`COMMIT`;
       return NextResponse.json({ message: "Pago eliminado exitosamente" });

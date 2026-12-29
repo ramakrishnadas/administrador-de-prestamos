@@ -7,7 +7,9 @@ import {
   parseOptionalPositiveInt,
   parsePositiveInt,
   requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 import {
   parseDiasPagoParam,
   parseIntermediarioCommission,
@@ -58,8 +60,8 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -369,6 +371,22 @@ export async function POST(request: Request) {
           `;
         }
       }
+
+      await logAudit(client, auth.user, {
+        accion: "crear",
+        entidad: "prestamo",
+        entidad_id: createdPrestamo.id,
+        descripcion: `Creó préstamo #${createdPrestamo.id} por $${montoNum.toFixed(2)} (${periodicidadTitleCase}, ${plazoNum || "Réditos"})`,
+        detalles: {
+          id_cliente: clienteId,
+          monto: montoNum,
+          tasa_interes: tasaPercent,
+          periodicidad: periodicidadTitleCase,
+          plazo: plazoNum,
+          dias_pago: diasPagoNormalized,
+          inversionistas: normalizedInvestors.length,
+        },
+      });
 
       await client.sql`COMMIT`;
 

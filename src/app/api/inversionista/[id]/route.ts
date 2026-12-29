@@ -7,7 +7,9 @@ import {
   parseJsonBody,
   parsePositiveInt,
   requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 import { z } from "zod";
 
 const inversionistaSchema = z.object({
@@ -78,8 +80,8 @@ export async function PUT(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -147,6 +149,14 @@ export async function PUT(
         `;
       }
 
+      await logAudit(client, auth.user, {
+        accion: "editar",
+        entidad: "inversionista",
+        entidad_id: parsedId,
+        descripcion: `Editó inversionista ${nombre_completo} (Saldo: $${saldoRounded.toFixed(2)})`,
+        detalles: { email: normalizedEmail, saldo_anterior: prevSaldo, saldo_nuevo: saldoRounded },
+      });
+
       await client.sql`COMMIT`;
       return NextResponse.json(data.rows[0]);
     } catch (err) {
@@ -168,8 +178,8 @@ export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   try {
     const { id } = await params;
@@ -178,8 +188,8 @@ export async function DELETE(
       return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
     }
 
-    const data = await sql`
-      DELETE FROM inversionista WHERE id = ${parsedId} RETURNING id;
+    const data = await sql<{ id: number; nombre_completo: string }>`
+      DELETE FROM inversionista WHERE id = ${parsedId} RETURNING id, nombre_completo;
     `;
     if (data.rows.length === 0) {
       return NextResponse.json(
@@ -187,6 +197,13 @@ export async function DELETE(
         { status: 404 }
       );
     }
+
+    await logAudit(null, auth.user, {
+      accion: "eliminar",
+      entidad: "inversionista",
+      entidad_id: parsedId,
+      descripcion: `Eliminó inversionista ${data.rows[0].nombre_completo}`,
+    });
 
     return NextResponse.json({ message: "Inversionista deleted successfully" });
   } catch (error) {

@@ -50,7 +50,7 @@ async function runSchema(client) {
   const schemaSql = fs.readFileSync(schemaPath, "utf8");
   await client.query(schemaSql);
   console.log(
-    "✔ Schema applied (12 tables, indexes, v_resumen_inversionista view, and tipo_prestamo rows ready)."
+    "✔ Schema applied (13 tables, indexes, v_resumen_inversionista view, and tipo_prestamo rows ready)."
   );
 }
 

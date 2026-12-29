@@ -7,7 +7,9 @@ import {
   parseJsonBody,
   parsePositiveInt,
   requireAuth,
+  requireAuthUser,
 } from "@/app/lib/server/apiUtils";
+import { logAudit } from "@/app/lib/server/auditLog";
 
 const MANUAL_MOVEMENT_TYPES = new Set(["deposito", "retiro", "ajuste"]);
 
@@ -47,8 +49,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const authError = await requireAuth();
-  if (authError) return authError;
+  const auth = await requireAuthUser();
+  if (!auth.ok) return auth.response;
 
   const client = await db.connect();
 
@@ -171,6 +173,22 @@ export async function POST(request: Request) {
         )
         RETURNING *;
       `;
+
+      await logAudit(client, auth.user, {
+        accion: tipoStr as "deposito" | "retiro" | "ajuste",
+        entidad: "movimiento_inversionista",
+        entidad_id: inversionistaId,
+        descripcion: `Registró ${tipoStr} de $${Math.abs(montoNum).toFixed(2)} para ${invRes.rows[0].nombre_completo} (Nuevo saldo: $${nuevoSaldo.toFixed(2)})`,
+        detalles: {
+          id_inversionista: inversionistaId,
+          monto: montoNum,
+          saldo_anterior: saldoActual,
+          saldo_nuevo: nuevoSaldo,
+          metodo_de_pago: metodoStr,
+          referencia: referenciaStr,
+          notas: notasStr,
+        },
+      });
 
       await client.sql`COMMIT`;
 
