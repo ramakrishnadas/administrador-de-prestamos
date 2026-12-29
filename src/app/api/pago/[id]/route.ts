@@ -9,6 +9,7 @@ import {
   parsePositiveInt,
   requireAuth,
 } from "@/app/lib/server/apiUtils";
+import { round2 } from "@/app/lib/server/commissionUtils";
 
 export async function GET(
   request: Request,
@@ -157,6 +158,30 @@ export async function DELETE(
       const { id_prestamo, monto_capital } = paymentResult.rows[0];
       const prestamoId = Number(id_prestamo);
 
+      // Guard: block deleting client payment if any generated payout is already settled
+      const linkedPayoutsRes = await client.sql<{
+        id: number;
+        tipo_beneficiario: string;
+        id_inversionista: number | null;
+        monto_capital: string;
+        estado: string;
+      }>`
+        SELECT id, tipo_beneficiario, id_inversionista, monto_capital, estado
+        FROM pago_beneficiario
+        WHERE id_pago = ${pagoId}
+        FOR UPDATE;
+      `;
+
+      const hasSettled = linkedPayoutsRes.rows.some((pb) =>
+        ["pagado", "reinvirtio", "mixto"].includes(pb.estado)
+      );
+      if (hasSettled) {
+        throw new HttpError(
+          409,
+          "No se puede eliminar este pago porque tiene liquidaciones ya pagadas o reinvertidas. Revierte primero esas liquidaciones en la sección Liquidaciones."
+        );
+      }
+
       const datosPrestamo = await client.sql`
         SELECT p.id, p.saldo, tp.nombre AS tipo_prestamo_nombre
         FROM prestamo p
@@ -172,7 +197,24 @@ export async function DELETE(
       const { tipo_prestamo_nombre, saldo: saldoAnteriorRaw } =
         datosPrestamo.rows[0];
       const saldoAnterior = parseFloat(String(saldoAnteriorRaw ?? "0"));
-      const montoCapitalNum = parseFloat(String(monto_capital ?? "0"));
+      const montoCapitalNum = round2(parseFloat(String(monto_capital ?? "0")));
+
+      // Restore investor saldo_invertido using the exact capital share recorded on pago_beneficiario
+      for (const pb of linkedPayoutsRes.rows) {
+        if (pb.tipo_beneficiario === "inversionista" && pb.id_inversionista) {
+          const capRestore = round2(
+            parseFloat(String(pb.monto_capital ?? "0")) || 0
+          );
+          if (capRestore > 0) {
+            await client.sql`
+              UPDATE prestamo_inversionista
+              SET saldo_invertido = LEAST(monto_invertido, saldo_invertido + ${capRestore})
+              WHERE id_prestamo = ${prestamoId}
+                AND id_inversionista = ${pb.id_inversionista};
+            `;
+          }
+        }
+      }
 
       if (montoCapitalNum > 0) {
         await client.sql`

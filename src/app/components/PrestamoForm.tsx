@@ -64,6 +64,8 @@ export default function PrestamoForm({
     saldo: String(montoInvertido),
     fecha_inicio: format(new Date(), 'yyyy-MM-dd'),
     fecha_fin: "",
+    tipo_comision_intermediario: "",
+    valor_comision_intermediario: "",
   });
   const [loading, setLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -255,6 +257,17 @@ export default function PrestamoForm({
         );
         setMontoInvertido(parseFloat(String(data.monto ?? "0")) || 0);
 
+        const comTipo = data.tipo_comision_intermediario ?? "";
+        const comValRaw =
+          data.valor_comision_intermediario != null
+            ? parseFloat(String(data.valor_comision_intermediario))
+            : NaN;
+        const comValDisplay = isNaN(comValRaw)
+          ? ""
+          : comTipo === "porcentaje_interes" || comTipo === "porcentaje_monto"
+          ? String(parseFloat((comValRaw * 100).toFixed(4)))
+          : String(comValRaw);
+
         setFormData({
           id_cliente: data.id_cliente != null ? String(data.id_cliente) : "",
           id_tipo_prestamo:
@@ -271,6 +284,8 @@ export default function PrestamoForm({
           saldo: data.saldo != null ? String(data.saldo) : "0",
           fecha_inicio: formattedDateInicio,
           fecha_fin: formattedDateFin,
+          tipo_comision_intermediario: comTipo,
+          valor_comision_intermediario: comValDisplay,
         });
 
         if (prestamoInvs && prestamoInvs.length > 0) {
@@ -326,6 +341,39 @@ export default function PrestamoForm({
         id_tipo_prestamo: value,
         periodicidad: isReditos ? "mensual" : prev.periodicidad || "",
         plazo: isReditos ? 0 : prev.plazo,
+        tipo_comision_intermediario:
+          isReditos && prev.id_intermediario && !prev.tipo_comision_intermediario
+            ? "primera_cuota_interes"
+            : prev.tipo_comision_intermediario,
+      }));
+    } else if (name === "id_intermediario") {
+      setFormData((prev) => {
+        if (!value) {
+          return {
+            ...prev,
+            id_intermediario: "",
+            tipo_comision_intermediario: "",
+            valor_comision_intermediario: "",
+          };
+        }
+        const shouldDefaultReditos =
+          tipoPrestamoNombre === "Reditos" && !prev.tipo_comision_intermediario;
+        return {
+          ...prev,
+          id_intermediario: value,
+          tipo_comision_intermediario: shouldDefaultReditos
+            ? "primera_cuota_interes"
+            : prev.tipo_comision_intermediario,
+        };
+      });
+    } else if (name === "tipo_comision_intermediario") {
+      setFormData((prev) => ({
+        ...prev,
+        tipo_comision_intermediario: value,
+        valor_comision_intermediario:
+          value === "" || value === "primera_cuota_interes"
+            ? ""
+            : prev.valor_comision_intermediario,
       }));
     } else if (name === "periodicidad") {
       setFormData((prev) => ({ ...prev, periodicidad: value }));
@@ -416,6 +464,8 @@ export default function PrestamoForm({
       }
 
       await queryClient.invalidateQueries({ queryKey: ["prestamo"] });
+      await queryClient.invalidateQueries({ queryKey: ["inversionista"] });
+      await queryClient.invalidateQueries({ queryKey: ["pago-beneficiario"] });
       if (id) {
         await queryClient.invalidateQueries({ queryKey: ["prestamo", id] });
         await queryClient.invalidateQueries({
@@ -629,6 +679,83 @@ export default function PrestamoForm({
                 </button>
               </div>
             </div>
+
+            {/* Comisión de Intermediario (solo cuando hay intermediario) */}
+            {formData.id_intermediario && (
+              <div className="bg-slate-50 border border-gray-200/80 rounded-xl p-3.5 space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-700 mb-1">
+                    Comisión de Intermediario
+                  </label>
+                  <select
+                    name="tipo_comision_intermediario"
+                    value={formData.tipo_comision_intermediario}
+                    onChange={handleChange}
+                    className="w-full border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+                  >
+                    <option value="">Sin comisión automática</option>
+                    <option value="primera_cuota_interes">
+                      Primera cuota de interés (100% cuota #1)
+                    </option>
+                    <option value="porcentaje_interes">
+                      Porcentaje de cada interés (%)
+                    </option>
+                    <option value="porcentaje_monto">
+                      Porcentaje único del monto (%)
+                    </option>
+                    <option value="monto_fijo">Monto fijo único ($)</option>
+                  </select>
+                </div>
+
+                {formData.tipo_comision_intermediario &&
+                  formData.tipo_comision_intermediario !==
+                    "primera_cuota_interes" && (
+                    <div>
+                      <label className="block text-xs font-semibold text-gray-700 mb-1">
+                        {formData.tipo_comision_intermediario === "monto_fijo"
+                          ? "Monto de Comisión ($)"
+                          : "Porcentaje de Comisión (%)"}
+                      </label>
+                      <div className="relative rounded-lg shadow-sm">
+                        {formData.tipo_comision_intermediario ===
+                          "monto_fijo" && (
+                          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
+                            <span className="text-gray-400 text-sm">$</span>
+                          </div>
+                        )}
+                        <input
+                          type="number"
+                          name="valor_comision_intermediario"
+                          step="0.01"
+                          min="0.01"
+                          max={
+                            formData.tipo_comision_intermediario ===
+                            "monto_fijo"
+                              ? undefined
+                              : "100"
+                          }
+                          required
+                          placeholder="0.00"
+                          value={formData.valor_comision_intermediario}
+                          onChange={handleChange}
+                          className={`w-full border border-gray-300 rounded-lg py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm ${
+                            formData.tipo_comision_intermediario ===
+                            "monto_fijo"
+                              ? "pl-7 pr-3"
+                              : "pl-3 pr-8"
+                          }`}
+                        />
+                        {formData.tipo_comision_intermediario !==
+                          "monto_fijo" && (
+                          <div className="pointer-events-none absolute inset-y-0 right-0 flex items-center pr-3">
+                            <span className="text-gray-400 text-sm">%</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+              </div>
+            )}
 
             {/* Aval */}
             <div>

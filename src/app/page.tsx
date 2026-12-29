@@ -14,6 +14,12 @@ const QUICK_LINKS = [
     action: "Ver pagos",
   },
   {
+    title: "Liquidaciones",
+    description: "Administra pagos, reinversiones y comisiones 1-a-1 a inversionistas e intermediarios.",
+    href: "/liquidaciones",
+    action: "Ver liquidaciones",
+  },
+  {
     title: "Clientes",
     description: "Administra el directorio de clientes, datos de contacto y ocupación.",
     href: "/cliente",

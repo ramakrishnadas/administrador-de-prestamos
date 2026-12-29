@@ -13,6 +13,15 @@ export type Inversionista = {
   email: string | null;
   fecha_registro: string | Date | null;
   saldo: string;
+  // Live capital summary fields joined from v_resumen_inversionista
+  saldo_disponible?: string;
+  capital_invertido?: string;
+  balance_total?: string;
+  pendiente_por_liquidar?: string;
+  ganancias_pagadas?: string;
+  ganancias_reinvertidas?: string;
+  total_depositado?: string;
+  total_retirado?: string;
   created_at: string | Date;
   updated_at: string | Date;
 };
@@ -28,6 +37,12 @@ export type Intermediario = {
 
 export type Frequency = "semanal" | "quincenal" | "mensual";
 
+export type TipoComisionIntermediario =
+  | "primera_cuota_interes"
+  | "porcentaje_interes"
+  | "porcentaje_monto"
+  | "monto_fijo";
+
 export type Prestamo = {
   id: number;
   id_cliente: number;
@@ -41,6 +56,8 @@ export type Prestamo = {
   saldo: string;
   fecha_inicio: string | Date;
   fecha_fin: string | Date | null;
+  tipo_comision_intermediario?: TipoComisionIntermediario | null;
+  valor_comision_intermediario?: string | null;
   ultimo_pago?: string | Date | null;
   created_at: string | Date;
   updated_at: string | Date;
@@ -50,6 +67,7 @@ export type PrestamoInversionista = {
   id_prestamo: number;
   id_inversionista: number;
   monto_invertido: string;
+  saldo_invertido?: string;
   ganancia_inversionista: string;
   ganancia_administrador: string;
   nombre_completo?: string;
@@ -103,6 +121,7 @@ export type PrestamoInversionistaWithDetails = {
   id_inversionista: number;
   inversionista: Inversionista;
   monto_invertido: string;
+  saldo_invertido?: string;
   ganancia_inversionista: string;
   ganancia_administrador: string;
 };
@@ -136,4 +155,67 @@ export type CronogramaPagos = {
   monto_cuota: string;
   saldo_capital_final: string;
   estado: Estatus;
+};
+
+export type TipoBeneficiario = "inversionista" | "intermediario";
+
+export type EstadoPagoBeneficiario =
+  | "pendiente"
+  | "pagado"
+  | "reinvirtio"
+  | "mixto"
+  | "cancelado";
+
+export type DestinoFondo = "pagado" | "saldo" | "no_aplica";
+
+export type PagoBeneficiario = {
+  id: number;
+  id_prestamo: number;
+  id_pago: number | null;
+  tipo_beneficiario: TipoBeneficiario;
+  id_inversionista: number | null;
+  id_intermediario: number | null;
+  monto_capital: string;
+  monto_ganancia: string;
+  monto_total: string;
+  estado: EstadoPagoBeneficiario;
+  destino_capital: DestinoFondo | null;
+  destino_ganancia: DestinoFondo | null;
+  metodo_de_pago: string;
+  fecha_pago: string | Date | null;
+  referencia: string;
+  notas: string;
+  created_at: string | Date;
+  updated_at: string | Date;
+  // Joined context fields
+  beneficiario_nombre?: string;
+  cliente_nombre?: string;
+  tipo_prestamo_nombre?: string;
+  pago_fecha?: string | Date | null;
+  numero_cuota?: number | null;
+};
+
+export type TipoMovimientoInversionista =
+  | "deposito"
+  | "retiro"
+  | "inversion_prestamo"
+  | "retorno_capital"
+  | "reinversion_ganancia"
+  | "ajuste";
+
+export type MovimientoInversionista = {
+  id: number;
+  id_inversionista: number;
+  id_prestamo: number | null;
+  id_pago: number | null;
+  id_pago_beneficiario: number | null;
+  tipo: TipoMovimientoInversionista;
+  monto: string;
+  metodo_de_pago: string;
+  referencia: string;
+  fecha: string | Date;
+  notas: string;
+  created_at: string | Date;
+  inversionista_nombre?: string;
+  cliente_nombre?: string | null;
 };

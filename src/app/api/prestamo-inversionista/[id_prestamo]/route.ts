@@ -100,10 +100,10 @@ export async function POST(
 
     const data = await sql<PrestamoInversionista>`
       INSERT INTO prestamo_inversionista (
-        id_prestamo, id_inversionista, monto_invertido,
+        id_prestamo, id_inversionista, monto_invertido, saldo_invertido,
         ganancia_inversionista, ganancia_administrador
       )
-      VALUES (${prestamoId}, ${inversionistaId}, ${montoInv}, ${ganInv}, ${ganAdm})
+      VALUES (${prestamoId}, ${inversionistaId}, ${montoInv}, ${montoInv}, ${ganInv}, ${ganAdm})
       RETURNING *;
     `;
 

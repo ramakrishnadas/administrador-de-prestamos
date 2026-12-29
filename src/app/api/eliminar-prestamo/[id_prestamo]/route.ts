@@ -6,6 +6,7 @@ import {
   parsePositiveInt,
   requireAuth,
 } from "@/app/lib/server/apiUtils";
+import { round2 } from "@/app/lib/server/commissionUtils";
 
 export async function DELETE(
   request: Request,
@@ -37,7 +38,57 @@ export async function DELETE(
         throw new HttpError(404, "Préstamo no encontrado");
       }
 
-      // Delete in dependency order: cronograma_pagos references pago(id)
+      const settledPayouts = await client.sql<{ count: number }>`
+        SELECT COUNT(*)::int AS count
+        FROM pago_beneficiario
+        WHERE id_prestamo = ${prestamoId}
+          AND estado IN ('pagado', 'reinvirtio', 'mixto');
+      `;
+      if (Number(settledPayouts.rows[0]?.count ?? 0) > 0) {
+        throw new HttpError(
+          409,
+          "No se puede eliminar este préstamo porque tiene liquidaciones ya pagadas o reinvertidas. Revierte las liquidaciones primero."
+        );
+      }
+
+      const activeInvs = await client.sql<{
+        id_inversionista: number;
+        saldo_invertido: string;
+      }>`
+        SELECT id_inversionista, saldo_invertido
+        FROM prestamo_inversionista
+        WHERE id_prestamo = ${prestamoId}
+        ORDER BY id_inversionista ASC;
+      `;
+
+      const today = new Date().toISOString().split("T")[0];
+      for (const inv of activeInvs.rows) {
+        const refundAmt = round2(
+          parseFloat(String(inv.saldo_invertido ?? "0")) || 0
+        );
+        if (refundAmt > 0) {
+          await client.sql`
+            UPDATE inversionista
+            SET saldo = saldo + ${refundAmt}, updated_at = now()
+            WHERE id = ${inv.id_inversionista};
+          `;
+          await client.sql`
+            INSERT INTO movimiento_inversionista (
+              id_inversionista, tipo, monto, fecha, notas
+            )
+            VALUES (
+              ${inv.id_inversionista}, 'retorno_capital', ${refundAmt}, ${today},
+              ${`Devolución de capital por eliminación de préstamo #${prestamoId}`}
+            );
+          `;
+        }
+      }
+
+      // Delete in dependency order: pago_beneficiario & cronograma_pagos reference pago(id)
+      await client.sql`
+        DELETE FROM pago_beneficiario WHERE id_prestamo = ${prestamoId};
+      `;
+
       await client.sql`
         DELETE FROM cronograma_pagos WHERE id_prestamo = ${prestamoId};
       `;

@@ -2,13 +2,18 @@ import {
   Aval,
   Cliente,
   CronogramaPagos,
+  EstadoPagoBeneficiario,
   Frequency,
   Intermediario,
   Inversionista,
+  MovimientoInversionista,
   Pago,
+  PagoBeneficiario,
   PaymentScheduleRow,
   Prestamo,
   PrestamoInversionista,
+  TipoComisionIntermediario,
+  TipoMovimientoInversionista,
   TipoPrestamo,
 } from "./defintions";
 
@@ -123,6 +128,112 @@ export const fetchCronogramaById = (
     `/api/cronograma-pagos/${id_prestamo}`,
     "Error al obtener cronograma de pagos"
   );
+
+export const fetchMovimientosInversionista = (
+  idInversionista?: string | number
+): Promise<MovimientoInversionista[]> => {
+  const query =
+    idInversionista !== undefined && String(idInversionista).trim() !== ""
+      ? `?id_inversionista=${encodeURIComponent(String(idInversionista))}`
+      : "";
+  return fetchJson<MovimientoInversionista[]>(
+    `/api/movimiento-inversionista${query}`,
+    "Error al obtener movimientos de capital"
+  );
+};
+
+export const fetchPagosBeneficiario = (filters?: {
+  estado?: string;
+  tipo_beneficiario?: string;
+  id_inversionista?: string | number;
+  id_intermediario?: string | number;
+  id_prestamo?: string | number;
+}): Promise<PagoBeneficiario[]> => {
+  const params = new URLSearchParams();
+  if (filters?.estado) params.set("estado", filters.estado);
+  if (filters?.tipo_beneficiario)
+    params.set("tipo_beneficiario", filters.tipo_beneficiario);
+  if (filters?.id_inversionista !== undefined && filters.id_inversionista !== "")
+    params.set("id_inversionista", String(filters.id_inversionista));
+  if (filters?.id_intermediario !== undefined && filters.id_intermediario !== "")
+    params.set("id_intermediario", String(filters.id_intermediario));
+  if (filters?.id_prestamo !== undefined && filters.id_prestamo !== "")
+    params.set("id_prestamo", String(filters.id_prestamo));
+  const qs = params.toString();
+  return fetchJson<PagoBeneficiario[]>(
+    `/api/pago-beneficiario${qs ? `?${qs}` : ""}`,
+    "Error al obtener liquidaciones"
+  );
+};
+
+export function formatCurrency(value: string | number | null | undefined): string {
+  const num = typeof value === "number" ? value : parseFloat(String(value ?? "0"));
+  const safe = isNaN(num) ? 0 : num;
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+  }).format(safe);
+}
+
+export function formatComisionIntermediario(
+  tipo?: TipoComisionIntermediario | null,
+  valor?: string | number | null
+): string {
+  if (!tipo) return "Sin comisión automática";
+  const num = valor !== null && valor !== undefined ? parseFloat(String(valor)) : NaN;
+  switch (tipo) {
+    case "primera_cuota_interes":
+      return "1ª cuota de interés (100%)";
+    case "porcentaje_interes":
+      return isNaN(num)
+        ? "% sobre cada interés"
+        : `${parseFloat((num * 100).toFixed(2))}% de cada interés`;
+    case "porcentaje_monto":
+      return isNaN(num)
+        ? "% único del monto"
+        : `${parseFloat((num * 100).toFixed(2))}% único del monto`;
+    case "monto_fijo":
+      return isNaN(num) ? "Monto fijo único" : `Monto fijo (${formatCurrency(num)})`;
+    default:
+      return "Sin comisión automática";
+  }
+}
+
+export function getTipoMovimientoLabel(tipo: TipoMovimientoInversionista): string {
+  switch (tipo) {
+    case "deposito":
+      return "Depósito";
+    case "retiro":
+      return "Retiro";
+    case "inversion_prestamo":
+      return "Inversión en préstamo";
+    case "retorno_capital":
+      return "Retorno de capital";
+    case "reinversion_ganancia":
+      return "Reinversión de ganancia";
+    case "ajuste":
+      return "Ajuste manual";
+    default:
+      return tipo;
+  }
+}
+
+export function getEstadoLiquidacionLabel(estado: EstadoPagoBeneficiario): string {
+  switch (estado) {
+    case "pendiente":
+      return "Pendiente";
+    case "pagado":
+      return "Pagado";
+    case "reinvirtio":
+      return "Reinvertido";
+    case "mixto":
+      return "Mixto";
+    case "cancelado":
+      return "Cancelado";
+    default:
+      return estado;
+  }
+}
 
 export function formatDateString(
   dateInput: string | Date | null | undefined

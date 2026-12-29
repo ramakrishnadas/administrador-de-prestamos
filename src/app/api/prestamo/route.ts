@@ -8,6 +8,10 @@ import {
   parsePositiveInt,
   requireAuth,
 } from "@/app/lib/server/apiUtils";
+import {
+  parseIntermediarioCommission,
+  round2,
+} from "@/app/lib/server/commissionUtils";
 import { db, sql } from "@vercel/postgres";
 import { NextResponse } from "next/server";
 
@@ -71,6 +75,8 @@ export async function POST(request: Request) {
       saldo?: unknown;
       fecha_inicio?: unknown;
       fecha_fin?: unknown;
+      tipo_comision_intermediario?: unknown;
+      valor_comision_intermediario?: unknown;
       inversionistas?: InversionistaPayload[];
       cronogramaPagos?: CronogramaPayload[];
     }>(request);
@@ -88,6 +94,8 @@ export async function POST(request: Request) {
       saldo,
       fecha_inicio,
       fecha_fin,
+      tipo_comision_intermediario,
+      valor_comision_intermediario,
       inversionistas,
       cronogramaPagos,
     } = parsedBody.data;
@@ -118,8 +126,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Invalid id_aval" }, { status: 400 });
     }
 
-    const montoNum = parseFloat(String(monto ?? ""));
-    const saldoNum = parseFloat(String(saldo ?? monto ?? ""));
+    const montoNum = round2(parseFloat(String(monto ?? "")));
+    const saldoNum = round2(parseFloat(String(saldo ?? monto ?? "")));
     const tasaPercent = parseFloat(String(tasa_interes ?? ""));
     const plazoNum = parseInt(String(plazo ?? "0"), 10);
 
@@ -152,6 +160,12 @@ export async function POST(request: Request) {
       );
     }
 
+    const commission = parseIntermediarioCommission(
+      intermediarioRes.value,
+      tipo_comision_intermediario,
+      valor_comision_intermediario
+    );
+
     const fechaInicio =
       typeof fecha_inicio === "string" && fecha_inicio.trim() !== ""
         ? fecha_inicio
@@ -162,50 +176,155 @@ export async function POST(request: Request) {
         : null;
     const periodicidadTitleCase = toTitleCaseWord(normalizedPeriodicidad);
 
+    // Pre-validate investors before opening transaction
+    const normalizedInvestors: {
+      invId: number;
+      montoInv: number;
+      ganInv: number;
+      ganAdm: number;
+    }[] = [];
+
+    if (Array.isArray(inversionistas) && inversionistas.length > 0) {
+      const seen = new Set<number>();
+      for (const inv of inversionistas) {
+        const invId = parsePositiveInt(inv.id_inversionista);
+        const montoInv = round2(parseFloat(String(inv.monto_invertido)));
+        const ganInv = parseFloat(String(inv.ganancia_inversionista));
+        const ganAdm = parseFloat(String(inv.ganancia_administrador));
+
+        if (
+          !invId ||
+          isNaN(montoInv) ||
+          montoInv <= 0 ||
+          isNaN(ganInv) ||
+          ganInv < 0 ||
+          isNaN(ganAdm) ||
+          ganAdm < 0
+        ) {
+          return NextResponse.json(
+            { error: "Datos de inversionista inválidos" },
+            { status: 400 }
+          );
+        }
+        if (seen.has(invId)) {
+          return NextResponse.json(
+            { error: "No se puede repetir el mismo inversionista en un préstamo" },
+            { status: 400 }
+          );
+        }
+        seen.add(invId);
+        normalizedInvestors.push({ invId, montoInv, ganInv, ganAdm });
+      }
+      normalizedInvestors.sort((a, b) => a.invId - b.invId);
+    }
+
     await client.sql`BEGIN`;
 
     try {
+      // Lock investors & verify available balance before creating loan
+      for (const inv of normalizedInvestors) {
+        const invRes = await client.sql<{
+          id: number;
+          nombre_completo: string;
+          saldo: string;
+        }>`
+          SELECT id, nombre_completo, saldo
+          FROM inversionista
+          WHERE id = ${inv.invId}
+          FOR UPDATE;
+        `;
+
+        if (invRes.rows.length === 0) {
+          throw new HttpError(404, `Inversionista #${inv.invId} no encontrado`);
+        }
+
+        const saldoDisponible =
+          parseFloat(String(invRes.rows[0].saldo ?? "0")) || 0;
+        if (saldoDisponible + 0.001 < inv.montoInv) {
+          throw new HttpError(
+            400,
+            `Saldo insuficiente para ${invRes.rows[0].nombre_completo}: disponible $${saldoDisponible.toFixed(2)}, requerido $${inv.montoInv.toFixed(2)}.`
+          );
+        }
+      }
+
       const data = await client.sql<Prestamo>`
         INSERT INTO prestamo (
           id_cliente, id_tipo_prestamo, id_intermediario, id_aval,
-          monto, tasa_interes, periodicidad, plazo, saldo, fecha_inicio, fecha_fin
+          monto, tasa_interes, periodicidad, plazo, saldo, fecha_inicio, fecha_fin,
+          tipo_comision_intermediario, valor_comision_intermediario
         )
         VALUES (
           ${clienteId}, ${tipoPrestamoId}, ${intermediarioRes.value}, ${avalRes.value},
           ${montoNum}, ${tasaPercent / 100}, ${periodicidadTitleCase}, ${plazoNum},
-          ${saldoNum}, ${fechaInicio}, ${fechaFin}
+          ${saldoNum}, ${fechaInicio}, ${fechaFin},
+          ${commission.tipo}, ${commission.valor}
         )
-        RETURNING id, id_cliente, id_tipo_prestamo, id_intermediario, id_aval, monto, tasa_interes, periodicidad, plazo, saldo, fecha_inicio, fecha_fin;
+        RETURNING *;
       `;
 
       const createdPrestamo = data.rows[0];
 
-      if (Array.isArray(inversionistas) && inversionistas.length > 0) {
-        for (const inv of inversionistas) {
-          const invId = parsePositiveInt(inv.id_inversionista);
-          const montoInv = parseFloat(String(inv.monto_invertido));
-          const ganInv = parseFloat(String(inv.ganancia_inversionista));
-          const ganAdm = parseFloat(String(inv.ganancia_administrador));
+      // Deduct available balance, insert prestamo_inversionista with saldo_invertido, log movement
+      for (const inv of normalizedInvestors) {
+        await client.sql`
+          UPDATE inversionista
+          SET saldo = GREATEST(0, saldo - ${inv.montoInv}), updated_at = now()
+          WHERE id = ${inv.invId};
+        `;
 
-          if (
-            !invId ||
-            isNaN(montoInv) ||
-            montoInv <= 0 ||
-            isNaN(ganInv) ||
-            ganInv < 0 ||
-            isNaN(ganAdm) ||
-            ganAdm < 0
-          ) {
-            throw new HttpError(400, "Datos de inversionista inválidos");
-          }
+        await client.sql`
+          INSERT INTO prestamo_inversionista (
+            id_prestamo, id_inversionista, monto_invertido, saldo_invertido,
+            ganancia_inversionista, ganancia_administrador
+          )
+          VALUES (
+            ${createdPrestamo.id}, ${inv.invId}, ${inv.montoInv}, ${inv.montoInv},
+            ${inv.ganInv}, ${inv.ganAdm}
+          );
+        `;
+
+        await client.sql`
+          INSERT INTO movimiento_inversionista (
+            id_inversionista, id_prestamo, tipo, monto, fecha, notas
+          )
+          VALUES (
+            ${inv.invId}, ${createdPrestamo.id}, 'inversion_prestamo', ${inv.montoInv},
+            ${fechaInicio}, ${`Inversión en préstamo #${createdPrestamo.id}`}
+          );
+        `;
+      }
+
+      // One-time intermediary commission at origination (monto_fijo / porcentaje_monto)
+      if (
+        intermediarioRes.value &&
+        (commission.tipo === "monto_fijo" ||
+          commission.tipo === "porcentaje_monto") &&
+        commission.valor !== null
+      ) {
+        const comisionMonto =
+          commission.tipo === "monto_fijo"
+            ? round2(commission.valor)
+            : round2(montoNum * commission.valor);
+
+        if (comisionMonto > 0) {
+          const notas =
+            commission.tipo === "monto_fijo"
+              ? `Comisión fija por originación de préstamo #${createdPrestamo.id}`
+              : `Comisión ${(commission.valor * 100).toFixed(2)}% del monto de préstamo #${createdPrestamo.id}`;
 
           await client.sql`
-            INSERT INTO prestamo_inversionista (
-              id_prestamo, id_inversionista, monto_invertido,
-              ganancia_inversionista, ganancia_administrador
+            INSERT INTO pago_beneficiario (
+              id_prestamo, id_pago, tipo_beneficiario,
+              id_inversionista, id_intermediario,
+              monto_capital, monto_ganancia, monto_total,
+              estado, destino_capital, destino_ganancia, notas
             )
             VALUES (
-              ${createdPrestamo.id}, ${invId}, ${montoInv}, ${ganInv}, ${ganAdm}
+              ${createdPrestamo.id}, NULL, 'intermediario',
+              NULL, ${intermediarioRes.value},
+              0.00, ${comisionMonto}, ${comisionMonto},
+              'pendiente', 'no_aplica', NULL, ${notas}
             );
           `;
         }

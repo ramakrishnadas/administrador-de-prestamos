@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { sql } from "@vercel/postgres";
+import { db, sql } from "@vercel/postgres";
 import { Inversionista } from "@/app/lib/defintions";
 import {
   handleApiError,
+  HttpError,
   parseJsonBody,
   parsePositiveInt,
   requireAuth,
@@ -11,7 +12,13 @@ import { z } from "zod";
 
 const inversionistaSchema = z.object({
   nombre_completo: z.string().trim().min(1, "El nombre completo es obligatorio"),
-  email: z.string().trim().email("Email inválido").optional().nullable().or(z.literal("")),
+  email: z
+    .string()
+    .trim()
+    .email("Email inválido")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
   fecha_registro: z.string().optional().nullable(),
   saldo: z
     .union([z.number(), z.string()])
@@ -39,7 +46,19 @@ export async function GET(
     }
 
     const data = await sql<Inversionista>`
-      SELECT * FROM inversionista WHERE id = ${parsedId};
+      SELECT
+        i.*,
+        v.saldo_disponible,
+        v.capital_invertido,
+        v.balance_total,
+        v.pendiente_por_liquidar,
+        v.ganancias_pagadas,
+        v.ganancias_reinvertidas,
+        v.total_depositado,
+        v.total_retirado
+      FROM inversionista i
+      LEFT JOIN v_resumen_inversionista v ON v.id = i.id
+      WHERE i.id = ${parsedId};
     `;
 
     if (data.rows.length === 0) {
@@ -61,6 +80,8 @@ export async function PUT(
 ) {
   const authError = await requireAuth();
   if (authError) return authError;
+
+  const client = await db.connect();
 
   try {
     const { id } = await params;
@@ -84,28 +105,62 @@ export async function PUT(
     const normalizedEmail = email && email.trim() !== "" ? email.trim() : null;
     const fechaRegistro =
       fecha_registro && fecha_registro.trim() !== "" ? fecha_registro : null;
+    const saldoRounded = Math.round(saldo * 100) / 100;
 
-    const data = await sql<Inversionista>`
-      UPDATE inversionista
-      SET nombre_completo = ${nombre_completo},
-          email = ${normalizedEmail},
-          fecha_registro = COALESCE(${fechaRegistro}, fecha_registro),
-          saldo = ${saldo},
-          updated_at = now()
-      WHERE id = ${parsedId}
-      RETURNING id, nombre_completo, email, fecha_registro, saldo;
-    `;
+    await client.sql`BEGIN`;
+    try {
+      const existing = await client.sql<{ saldo: string }>`
+        SELECT saldo FROM inversionista WHERE id = ${parsedId} FOR UPDATE;
+      `;
 
-    if (data.rows.length === 0) {
-      return NextResponse.json(
-        { error: "Inversionista not found" },
-        { status: 404 }
-      );
+      if (existing.rows.length === 0) {
+        throw new HttpError(404, "Inversionista not found");
+      }
+
+      const prevSaldo = parseFloat(String(existing.rows[0].saldo ?? "0")) || 0;
+      const diff = Math.round((saldoRounded - prevSaldo) * 100) / 100;
+
+      const data = await client.sql<Inversionista>`
+        UPDATE inversionista
+        SET nombre_completo = ${nombre_completo},
+            email = ${normalizedEmail},
+            fecha_registro = COALESCE(${fechaRegistro}, fecha_registro),
+            saldo = ${saldoRounded},
+            updated_at = now()
+        WHERE id = ${parsedId}
+        RETURNING id, nombre_completo, email, fecha_registro, saldo, created_at, updated_at;
+      `;
+
+      if (Math.abs(diff) >= 0.01) {
+        const today = new Date().toISOString().split("T")[0];
+        await client.sql`
+          INSERT INTO movimiento_inversionista (
+            id_inversionista, tipo, monto, fecha, notas
+          )
+          VALUES (
+            ${parsedId},
+            'ajuste',
+            ${diff},
+            ${today},
+            'Ajuste manual de saldo desde edición de inversionista'
+          );
+        `;
+      }
+
+      await client.sql`COMMIT`;
+      return NextResponse.json(data.rows[0]);
+    } catch (err) {
+      try {
+        await client.sql`ROLLBACK`;
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
     }
-
-    return NextResponse.json(data.rows[0]);
   } catch (error) {
     return handleApiError(error, "Error updating inversionista");
+  } finally {
+    client.release();
   }
 }
 

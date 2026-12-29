@@ -4,7 +4,7 @@ import {
   Inversionista,
   PrestamoInversionistaWithDetails,
 } from "../lib/defintions";
-import { fetchInversionistas } from "../lib/helpers";
+import { fetchInversionistas, formatCurrency } from "../lib/helpers";
 import { EntityModal } from "./EntityModal";
 import InversionistaForm from "./InversionistaForm";
 
@@ -34,6 +34,22 @@ export function InversionistaEntryModal({
   const availableInversionistas = existingInversionistas.filter(
     (inv) => !excludeIds.includes(inv.id)
   );
+
+  const selectedInversionista = existingInversionistas.find(
+    (i) => i.id === selectedId
+  );
+  const saldoDisponible = selectedInversionista
+    ? parseFloat(
+        selectedInversionista.saldo_disponible ??
+          selectedInversionista.saldo ??
+          "0"
+      ) || 0
+    : 0;
+  const parsedMonto = parseFloat(monto);
+  const exceedsSaldo =
+    Boolean(selectedInversionista) &&
+    !isNaN(parsedMonto) &&
+    parsedMonto > saldoDisponible + 0.001;
 
   const handleInversionistaSave = (newInversionista: Inversionista) => {
     queryClient.invalidateQueries({ queryKey: ["inversionista"] });
@@ -101,6 +117,16 @@ export function InversionistaEntryModal({
     const montoNum = parseFloat(monto);
     if (isNaN(montoNum) || montoNum <= 0) {
       setError("El monto invertido debe ser mayor a 0.");
+      return;
+    }
+    const availableBalance =
+      parseFloat(
+        inversionista.saldo_disponible ?? inversionista.saldo ?? "0"
+      ) || 0;
+    if (montoNum > availableBalance + 0.001) {
+      setError(
+        `Saldo insuficiente para ${inversionista.nombre_completo}: disponible ${formatCurrency(availableBalance)}.`
+      );
       return;
     }
     const invPct = parseFloat(gananciaInv);
@@ -185,11 +211,15 @@ export function InversionistaEntryModal({
                   className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
                 >
                   <option value="">Selecciona un inversionista</option>
-                  {availableInversionistas.map((inv) => (
-                    <option key={inv.id} value={inv.id}>
-                      {inv.nombre_completo}
-                    </option>
-                  ))}
+                  {availableInversionistas.map((inv) => {
+                    const disp =
+                      parseFloat(inv.saldo_disponible ?? inv.saldo ?? "0") || 0;
+                    return (
+                      <option key={inv.id} value={inv.id}>
+                        {inv.nombre_completo} — Disp: {formatCurrency(disp)}
+                      </option>
+                    );
+                  })}
                 </select>
                 <button
                   type="button"
@@ -213,6 +243,24 @@ export function InversionistaEntryModal({
                   </svg>
                 </button>
               </div>
+              {selectedInversionista && (
+                <div className="mt-2.5 flex items-center justify-between bg-slate-50 border border-gray-200/80 rounded-lg px-3 py-2 text-xs">
+                  <span className="text-gray-600">Saldo disponible:</span>
+                  <span
+                    className={`font-bold ${
+                      saldoDisponible > 0 ? "text-green-700" : "text-red-600"
+                    }`}
+                  >
+                    {formatCurrency(saldoDisponible)}
+                  </span>
+                </div>
+              )}
+              {selectedInversionista && saldoDisponible <= 0 && (
+                <p className="text-xs text-red-600 mt-1.5">
+                  Este inversionista no tiene saldo disponible. Registra un
+                  depósito en su perfil antes de invertir.
+                </p>
+              )}
             </div>
           </div>
 
@@ -234,14 +282,24 @@ export function InversionistaEntryModal({
                   <input
                     type="number"
                     min="0.01"
+                    max={selectedInversionista ? saldoDisponible.toFixed(2) : undefined}
                     step="0.01"
                     required
                     placeholder="0.00"
                     value={monto}
                     onChange={(e) => setMonto(e.target.value)}
-                    className="w-full border border-gray-300 rounded-lg pl-7 pr-3 py-2 text-black bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-sm"
+                    className={`w-full border rounded-lg pl-7 pr-3 py-2 text-black bg-white focus:outline-none focus:ring-2 transition-all text-sm ${
+                      exceedsSaldo
+                        ? "border-red-400 focus:ring-red-500/20 focus:border-red-500"
+                        : "border-gray-300 focus:ring-blue-500/20 focus:border-blue-500"
+                    }`}
                   />
                 </div>
+                {exceedsSaldo && (
+                  <p className="text-xs text-red-600 mt-1">
+                    Excede el saldo disponible ({formatCurrency(saldoDisponible)}).
+                  </p>
+                )}
               </div>
 
               <div>
@@ -285,6 +343,24 @@ export function InversionistaEntryModal({
                   </div>
                 </div>
               </div>
+              {selectedInversionista && (
+                <div className="mt-2.5 flex items-center justify-between bg-slate-50 border border-gray-200/80 rounded-lg px-3 py-2 text-xs">
+                  <span className="text-gray-600">Saldo disponible:</span>
+                  <span
+                    className={`font-bold ${
+                      saldoDisponible > 0 ? "text-green-700" : "text-red-600"
+                    }`}
+                  >
+                    {formatCurrency(saldoDisponible)}
+                  </span>
+                </div>
+              )}
+              {selectedInversionista && saldoDisponible <= 0 && (
+                <p className="text-xs text-red-600 mt-1.5">
+                  Este inversionista no tiene saldo disponible. Registra un
+                  depósito en su perfil antes de invertir.
+                </p>
+              )}
             </div>
 
             {/* Display total percentage */}
@@ -318,7 +394,7 @@ export function InversionistaEntryModal({
             </button>
             <button
               type="submit"
-              disabled={!selectedId}
+              disabled={!selectedId || exceedsSaldo || saldoDisponible <= 0}
               className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 disabled:bg-gray-300 disabled:shadow-none disabled:cursor-not-allowed cursor-pointer"
             >
               Guardar

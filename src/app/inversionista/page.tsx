@@ -1,10 +1,10 @@
-"use client"
+"use client";
 
 import { useQuery } from "@tanstack/react-query";
 import { Inversionista } from "../lib/defintions";
 import DataTable from "react-data-table-component";
 import React from "react";
-import { fetchInversionistas, formatDateString } from "../lib/helpers";
+import { fetchInversionistas, formatCurrency } from "../lib/helpers";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
@@ -17,17 +17,26 @@ import {
 
 export default function InversionistasPage() {
   const router = useRouter();
-  const [filterText, setFilterText] = React.useState('');
-  const [resetPaginationToggle, setResetPaginationToggle] = React.useState(false);
+  const [filterText, setFilterText] = React.useState("");
+  const [resetPaginationToggle, setResetPaginationToggle] =
+    React.useState(false);
 
   const handleClear = () => {
     if (filterText) {
       setResetPaginationToggle(!resetPaginationToggle);
-      setFilterText('');
+      setFilterText("");
     }
   };
 
-  const { data: inversionistas, isLoading, isError, refetch } = useQuery({ queryKey: ["inversionista"], queryFn: fetchInversionistas });
+  const {
+    data: inversionistas,
+    isLoading,
+    isError,
+    refetch,
+  } = useQuery({
+    queryKey: ["inversionista"],
+    queryFn: fetchInversionistas,
+  });
 
   if (isLoading)
     return (
@@ -40,7 +49,9 @@ export default function InversionistasPage() {
     return (
       <div className="max-w-7xl mx-auto">
         <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center space-y-3">
-          <p className="text-sm font-medium text-red-700">Error al cargar los inversionistas.</p>
+          <p className="text-sm font-medium text-red-700">
+            Error al cargar los inversionistas.
+          </p>
           <button
             type="button"
             onClick={() => refetch()}
@@ -53,26 +64,76 @@ export default function InversionistasPage() {
     );
 
   const columns = [
-    { name: 'ID', selector: (row: Inversionista) => row.id, width: "75px", id: "id" },
-    { name: 'Nombre Completo', selector: (row: Inversionista) => row.nombre_completo, sortable: true, grow: 2 },
-    { name: 'Email', selector: (row: Inversionista) => row.email ?? "", grow: 2 },
     {
-      name: 'Fecha de Registro',
-      selector: (row: Inversionista) => formatDateString(row.fecha_registro) || "N/A",
+      name: "ID",
+      selector: (row: Inversionista) => row.id,
+      width: "70px",
+      id: "id",
     },
     {
-      name: 'Saldo',
-      selector: (row: Inversionista) => row.saldo,
+      name: "Nombre Completo",
+      selector: (row: Inversionista) => row.nombre_completo,
       sortable: true,
-      format: (row: Inversionista) =>
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.saldo || "0") || 0),
-      sortFunction: (a: Inversionista, b: Inversionista) =>
-        (parseFloat(a.saldo || "0") || 0) - (parseFloat(b.saldo || "0") || 0),
+      minWidth: "180px",
+      grow: 2,
     },
     {
-      name: '',
-      minWidth: "100px",
-      width: "100px",
+      name: "Saldo Disponible",
+      selector: (row: Inversionista) =>
+        parseFloat(row.saldo_disponible ?? row.saldo ?? "0") || 0,
+      sortable: true,
+      minWidth: "155px",
+      cell: (row: Inversionista) => (
+        <span className="font-semibold text-green-700 whitespace-nowrap">
+          {formatCurrency(row.saldo_disponible ?? row.saldo)}
+        </span>
+      ),
+    },
+    {
+      name: "Capital Invertido",
+      selector: (row: Inversionista) =>
+        parseFloat(row.capital_invertido ?? "0") || 0,
+      sortable: true,
+      minWidth: "155px",
+      cell: (row: Inversionista) => (
+        <span className="font-medium text-blue-700 whitespace-nowrap">
+          {formatCurrency(row.capital_invertido ?? 0)}
+        </span>
+      ),
+    },
+    {
+      name: "Balance Total",
+      selector: (row: Inversionista) =>
+        parseFloat(row.balance_total ?? row.saldo ?? "0") || 0,
+      sortable: true,
+      minWidth: "145px",
+      cell: (row: Inversionista) => (
+        <span className="font-semibold text-gray-900 whitespace-nowrap">
+          {formatCurrency(row.balance_total ?? row.saldo)}
+        </span>
+      ),
+    },
+    {
+      name: "Por Liquidar",
+      selector: (row: Inversionista) =>
+        parseFloat(row.pendiente_por_liquidar ?? "0") || 0,
+      sortable: true,
+      minWidth: "135px",
+      cell: (row: Inversionista) => {
+        const val = parseFloat(row.pendiente_por_liquidar ?? "0") || 0;
+        return val > 0 ? (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-700 border border-amber-200 whitespace-nowrap">
+            {formatCurrency(val)}
+          </span>
+        ) : (
+          <span className="text-gray-400 text-xs whitespace-nowrap">$0.00</span>
+        );
+      },
+    },
+    {
+      name: "",
+      minWidth: "95px",
+      width: "95px",
       cell: (row: Inversionista) => (
         <Link
           href={`/inversionista/${row.id}/editar`}
@@ -86,7 +147,9 @@ export default function InversionistasPage() {
   ];
 
   const filteredItems = (inversionistas ?? []).filter(
-    (c: Inversionista) => c.nombre_completo && c.nombre_completo.toLowerCase().includes(filterText.toLowerCase())
+    (c: Inversionista) =>
+      c.nombre_completo &&
+      c.nombre_completo.toLowerCase().includes(filterText.toLowerCase())
   );
 
   return (
@@ -97,8 +160,19 @@ export default function InversionistasPage() {
           href="/inversionista/nuevo"
           className="inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-sm shadow-blue-500/20 hover:shadow-md hover:shadow-blue-500/25 active:scale-98"
         >
-          <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="h-4 w-4"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M12 4v16m8-8H4"
+            />
           </svg>
           Registrar Inversionista
         </Link>
@@ -107,7 +181,8 @@ export default function InversionistasPage() {
       <div className="bg-white border border-gray-200/80 rounded-2xl shadow-sm overflow-hidden">
         <div className="px-5 py-3.5 border-b border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <span className="text-sm text-gray-500">
-            {filteredItems.length} {filteredItems.length === 1 ? "inversionista" : "inversionistas"}
+            {filteredItems.length}{" "}
+            {filteredItems.length === 1 ? "inversionista" : "inversionistas"}
           </span>
           <FilterComponent
             onFilter={(e) => setFilterText(e.target.value)}
@@ -134,7 +209,11 @@ export default function InversionistasPage() {
           striped
           defaultSortFieldId="id"
           defaultSortAsc={true}
-          noDataComponent={<div className="py-8 text-sm text-gray-500">No hay inversionistas para mostrar.</div>}
+          noDataComponent={
+            <div className="py-8 text-sm text-gray-500">
+              No hay inversionistas para mostrar.
+            </div>
+          }
         />
       </div>
     </div>

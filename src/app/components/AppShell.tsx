@@ -32,6 +32,7 @@ const SIDEBAR_STORAGE_KEY = "admin-prestamos-sidebar-collapsed";
 const ROUTE_LABELS: Record<string, string> = {
   prestamo: "Préstamos",
   pago: "Pagos",
+  liquidaciones: "Liquidaciones",
   cliente: "Clientes",
   inversionista: "Inversionistas",
   intermediario: "Intermediarios",
@@ -109,6 +110,26 @@ const NAV_GROUPS: NavGroup[] = [
               strokeLinejoin="round"
               strokeWidth={1.75}
               d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z"
+            />
+          </svg>
+        ),
+      },
+      {
+        name: "Liquidaciones",
+        href: "/liquidaciones",
+        icon: (
+          <svg
+            xmlns="http://www.w3.org/2000/svg"
+            className="h-5 w-5 shrink-0"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1.75}
+              d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"
             />
           </svg>
         ),

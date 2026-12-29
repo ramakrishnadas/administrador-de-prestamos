@@ -4,13 +4,19 @@ import {
   parseJsonBody,
   requireAuth,
 } from "@/app/lib/server/apiUtils";
-import { sql } from "@vercel/postgres";
+import { db, sql } from "@vercel/postgres";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 const inversionistaSchema = z.object({
   nombre_completo: z.string().trim().min(1, "El nombre completo es obligatorio"),
-  email: z.string().trim().email("Email inválido").optional().nullable().or(z.literal("")),
+  email: z
+    .string()
+    .trim()
+    .email("Email inválido")
+    .optional()
+    .nullable()
+    .or(z.literal("")),
   fecha_registro: z.string().optional().nullable(),
   saldo: z
     .union([z.number(), z.string()])
@@ -29,7 +35,19 @@ export async function GET() {
 
   try {
     const data = await sql<Inversionista>`
-      SELECT * FROM inversionista ORDER BY id ASC;
+      SELECT
+        i.*,
+        v.saldo_disponible,
+        v.capital_invertido,
+        v.balance_total,
+        v.pendiente_por_liquidar,
+        v.ganancias_pagadas,
+        v.ganancias_reinvertidas,
+        v.total_depositado,
+        v.total_retirado
+      FROM inversionista i
+      LEFT JOIN v_resumen_inversionista v ON v.id = i.id
+      ORDER BY i.id ASC;
     `;
     return NextResponse.json(data.rows);
   } catch (error) {
@@ -40,6 +58,8 @@ export async function GET() {
 export async function POST(request: Request) {
   const authError = await requireAuth();
   if (authError) return authError;
+
+  const client = await db.connect();
 
   try {
     const parsedBody = await parseJsonBody(request);
@@ -59,14 +79,46 @@ export async function POST(request: Request) {
       fecha_registro && fecha_registro.trim() !== ""
         ? fecha_registro
         : new Date().toISOString().split("T")[0];
+    const saldoRounded = Math.round(saldo * 100) / 100;
 
-    const data = await sql<Inversionista>`
-      INSERT INTO inversionista (nombre_completo, email, fecha_registro, saldo)
-      VALUES (${nombre_completo}, ${normalizedEmail}, ${fechaRegistro}, ${saldo})
-      RETURNING id, nombre_completo, email, fecha_registro, saldo;
-    `;
-    return NextResponse.json(data.rows[0], { status: 201 });
+    await client.sql`BEGIN`;
+    try {
+      const data = await client.sql<Inversionista>`
+        INSERT INTO inversionista (nombre_completo, email, fecha_registro, saldo)
+        VALUES (${nombre_completo}, ${normalizedEmail}, ${fechaRegistro}, ${saldoRounded})
+        RETURNING id, nombre_completo, email, fecha_registro, saldo, created_at, updated_at;
+      `;
+
+      const created = data.rows[0];
+
+      if (saldoRounded > 0) {
+        await client.sql`
+          INSERT INTO movimiento_inversionista (
+            id_inversionista, tipo, monto, fecha, notas
+          )
+          VALUES (
+            ${created.id},
+            'deposito',
+            ${saldoRounded},
+            ${fechaRegistro},
+            'Depósito inicial al registrar inversionista'
+          );
+        `;
+      }
+
+      await client.sql`COMMIT`;
+      return NextResponse.json(created, { status: 201 });
+    } catch (err) {
+      try {
+        await client.sql`ROLLBACK`;
+      } catch {
+        // ignore rollback error
+      }
+      throw err;
+    }
   } catch (error) {
     return handleApiError(error, "Error creating inversionista");
+  } finally {
+    client.release();
   }
 }

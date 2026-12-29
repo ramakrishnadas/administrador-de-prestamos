@@ -4,7 +4,22 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { fetchIntermediarioById } from "@/app/lib/helpers";
+import DataTable from "react-data-table-component";
+import {
+  fetchIntermediarioById,
+  fetchPagosBeneficiario,
+  formatCurrency,
+  formatDateString,
+  getEstadoLiquidacionLabel,
+} from "@/app/lib/helpers";
+import { PagoBeneficiario } from "@/app/lib/defintions";
+import LiquidarBeneficiarioModal from "@/app/components/LiquidarBeneficiarioModal";
+import {
+  dataTableCustomStyles,
+  DEFAULT_ROWS_PER_PAGE,
+  PAGINATION_ROWS_OPTIONS,
+  paginationComponentOptions,
+} from "@/app/lib/tableStyles";
 
 export default function IntermediarioViewPage() {
   const { id } = useParams();
@@ -17,6 +32,12 @@ export default function IntermediarioViewPage() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [payoutToSettle, setPayoutToSettle] =
+    useState<PagoBeneficiario | null>(null);
+  const [actionMsg, setActionMsg] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
 
   const {
     data: intermediario,
@@ -28,6 +49,43 @@ export default function IntermediarioViewPage() {
     queryFn: () => fetchIntermediarioById(intermediarioId),
     enabled: !!intermediarioId,
   });
+
+  const { data: comisiones = [] } = useQuery({
+    queryKey: ["pago-beneficiario", "intermediario", intermediarioId],
+    queryFn: () =>
+      fetchPagosBeneficiario({ id_intermediario: intermediarioId }),
+    enabled: !!intermediarioId,
+  });
+
+  const refreshData = async () => {
+    await queryClient.invalidateQueries({ queryKey: ["pago-beneficiario"] });
+  };
+
+  async function revertPayout(payoutId: number) {
+    setActionMsg(null);
+    try {
+      const res = await fetch(`/api/pago-beneficiario/${payoutId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "revertir" }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.error || "Error al revertir comisión");
+      }
+      await refreshData();
+      setActionMsg({
+        type: "success",
+        text: "Comisión revertida a pendiente exitosamente.",
+      });
+      setTimeout(() => setActionMsg(null), 3500);
+    } catch (err) {
+      setActionMsg({
+        type: "error",
+        text: err instanceof Error ? err.message : "Error al revertir",
+      });
+    }
+  }
 
   async function deleteIntermediario() {
     if (!intermediarioId) return;
@@ -102,11 +160,101 @@ export default function IntermediarioViewPage() {
     );
   }
 
+  const totalPendiente = comisiones
+    .filter((c) => c.estado === "pendiente")
+    .reduce((sum, c) => sum + (parseFloat(c.monto_total || "0") || 0), 0);
+  const totalPagado = comisiones
+    .filter((c) => c.estado === "pagado")
+    .reduce((sum, c) => sum + (parseFloat(c.monto_total || "0") || 0), 0);
+
+  const columns = [
+    {
+      name: "Préstamo",
+      width: "120px",
+      cell: (row: PagoBeneficiario) => (
+        <Link
+          href={`/prestamo/${row.id_prestamo}`}
+          className="text-blue-600 hover:underline font-semibold text-sm whitespace-nowrap"
+        >
+          #{row.id_prestamo}
+          {row.numero_cuota ? ` · C${row.numero_cuota}` : ""}
+        </Link>
+      ),
+    },
+    {
+      name: "Cliente",
+      selector: (row: PagoBeneficiario) => row.cliente_nombre || "—",
+      minWidth: "150px",
+    },
+    {
+      name: "Comisión",
+      minWidth: "130px",
+      cell: (row: PagoBeneficiario) => (
+        <span className="font-semibold text-gray-900 whitespace-nowrap">
+          {formatCurrency(row.monto_total)}
+        </span>
+      ),
+    },
+    {
+      name: "Estado",
+      minWidth: "115px",
+      cell: (row: PagoBeneficiario) => {
+        const badge =
+          row.estado === "pendiente"
+            ? "bg-amber-50 text-amber-700 border-amber-200"
+            : row.estado === "pagado"
+            ? "bg-green-50 text-green-700 border-green-200"
+            : "bg-gray-100 text-gray-600 border-gray-200";
+        return (
+          <span
+            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border whitespace-nowrap ${badge}`}
+          >
+            {getEstadoLiquidacionLabel(row.estado)}
+          </span>
+        );
+      },
+    },
+    {
+      name: "Fecha Pago",
+      selector: (row: PagoBeneficiario) =>
+        formatDateString(row.fecha_pago) || "—",
+      width: "115px",
+    },
+    {
+      name: "Notas",
+      selector: (row: PagoBeneficiario) => row.notas || "—",
+      grow: 2,
+    },
+    {
+      name: "Acción",
+      minWidth: "110px",
+      width: "110px",
+      cell: (row: PagoBeneficiario) =>
+        row.estado === "pendiente" ? (
+          <button
+            type="button"
+            onClick={() => setPayoutToSettle(row)}
+            className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Pagar
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => revertPayout(row.id)}
+            className="px-2.5 py-1 text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+          >
+            Revertir
+          </button>
+        ),
+    },
+  ];
+
   return (
-    <div className="max-w-2xl mx-auto space-y-6">
+    <div className="max-w-5xl mx-auto space-y-6">
       <div className="bg-white shadow-sm rounded-2xl p-6 border border-gray-200/80 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
-          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-100 mb-2">
+          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-purple-50 text-purple-700 border border-purple-100 mb-2">
             Intermediario #{intermediario.id}
           </span>
           <h1 className="text-2xl font-bold text-gray-900">
@@ -133,29 +281,101 @@ export default function IntermediarioViewPage() {
         </div>
       </div>
 
-      <div className="bg-white p-6 rounded-2xl border border-gray-200/80 shadow-sm space-y-4">
-        <h2 className="text-base font-semibold text-gray-800 border-b border-gray-100 pb-2">
-          Información de Contacto
-        </h2>
-        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-          <div>
-            <dt className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-              Número de Teléfono
-            </dt>
-            <dd className="text-gray-900 font-medium mt-0.5">
-              {intermediario.nro_telefono || "N/A"}
-            </dd>
-          </div>
-          <div>
-            <dt className="text-xs font-medium text-gray-400 uppercase tracking-wider">
-              Email
-            </dt>
-            <dd className="text-gray-900 font-medium mt-0.5">
-              {intermediario.email || "N/A"}
-            </dd>
-          </div>
-        </dl>
+      {actionMsg && (
+        <div
+          className={`px-4 py-3 rounded-xl text-sm border ${
+            actionMsg.type === "success"
+              ? "bg-green-50 border-green-200 text-green-700"
+              : "bg-red-50 border-red-200 text-red-700"
+          }`}
+        >
+          {actionMsg.text}
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-sm space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">
+            Información de Contacto
+          </p>
+          <p className="text-sm font-medium text-gray-900">
+            Tel: {intermediario.nro_telefono || "N/A"}
+          </p>
+          <p className="text-sm text-gray-600 truncate">
+            {intermediario.email || "Sin email"}
+          </p>
+        </div>
+
+        <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-amber-600">
+            Comisiones Pendientes
+          </p>
+          <p className="text-2xl font-bold text-gray-900 mt-1.5">
+            {formatCurrency(totalPendiente)}
+          </p>
+          <p className="text-xs text-gray-400 mt-1">Por pagar al intermediario</p>
+        </div>
+
+        <div className="bg-white p-5 rounded-2xl border border-gray-200/80 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wider text-green-600">
+            Comisiones Pagadas
+          </p>
+          <p className="text-2xl font-bold text-gray-900 mt-1.5">
+            {formatCurrency(totalPagado)}
+          </p>
+          <p className="text-xs text-gray-400 mt-1">Total histórico liquidado</p>
+        </div>
       </div>
+
+      <div className="bg-white border border-gray-200/80 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
+          <div>
+            <h2 className="text-base font-bold text-gray-900">
+              Comisiones y Liquidaciones
+            </h2>
+            <p className="text-xs text-gray-500 mt-0.5">
+              Detalle 1-a-1 de comisiones generadas por préstamos referidos.
+            </p>
+          </div>
+          <Link
+            href="/liquidaciones"
+            className="text-xs font-semibold text-blue-600 hover:text-blue-700 hover:underline"
+          >
+            Ver todas →
+          </Link>
+        </div>
+        <DataTable
+          columns={columns}
+          data={comisiones}
+          pagination
+          paginationPerPage={DEFAULT_ROWS_PER_PAGE}
+          paginationRowsPerPageOptions={PAGINATION_ROWS_OPTIONS}
+          paginationComponentOptions={paginationComponentOptions}
+          customStyles={dataTableCustomStyles}
+          persistTableHead
+          highlightOnHover
+          striped
+          noDataComponent={
+            <div className="py-8 text-sm text-gray-500">
+              Aún no hay comisiones registradas para este intermediario.
+            </div>
+          }
+        />
+      </div>
+
+      <LiquidarBeneficiarioModal
+        isOpen={Boolean(payoutToSettle)}
+        onClose={() => setPayoutToSettle(null)}
+        payout={payoutToSettle}
+        onSuccess={async () => {
+          await refreshData();
+          setActionMsg({
+            type: "success",
+            text: "Comisión liquidada exitosamente.",
+          });
+          setTimeout(() => setActionMsg(null), 3500);
+        }}
+      />
 
       {/* Delete Confirmation Modal */}
       {showModal && (

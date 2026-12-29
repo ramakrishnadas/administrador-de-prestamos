@@ -7,13 +7,17 @@ import {
   fetchPrestamoById,
   fetchClienteById,
   fetchAvalById,
+  fetchIntermediarioById,
   fetchPrestamoInversionistasByPrestamoId,
   fetchCronogramaById,
   toTitleCaseWord,
   fetchTiposPrestamo,
   fetchPagosById,
+  fetchPagosBeneficiario,
   getDaysBetweenDateStrings,
   formatDateString,
+  formatCurrency,
+  formatComisionIntermediario,
 } from "@/app/lib/helpers";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import DataTable from "react-data-table-component";
@@ -75,6 +79,18 @@ export default function PrestamoViewPage() {
     enabled: !!prestamo?.id_aval,
   });
 
+  const { data: intermediario } = useQuery({
+    queryKey: ["intermediario", prestamo?.id_intermediario],
+    queryFn: () => fetchIntermediarioById(String(prestamo?.id_intermediario)),
+    enabled: !!prestamo?.id_intermediario,
+  });
+
+  const { data: liquidacionesPrestamo = [] } = useQuery({
+    queryKey: ["pago-beneficiario", "prestamo", prestamoId],
+    queryFn: () => fetchPagosBeneficiario({ id_prestamo: prestamoId }),
+    enabled: !!prestamoId,
+  });
+
   const {
     data: prestamoInversionistas,
     isLoading: isLoadingPrestamoInversionistas,
@@ -128,6 +144,8 @@ export default function PrestamoViewPage() {
 
       await queryClient.invalidateQueries({ queryKey: ["prestamo"] });
       await queryClient.invalidateQueries({ queryKey: ["pago"] });
+      await queryClient.invalidateQueries({ queryKey: ["inversionista"] });
+      await queryClient.invalidateQueries({ queryKey: ["pago-beneficiario"] });
 
       setSuccess("Préstamo eliminado exitosamente.");
       setTimeout(() => router.push("/prestamo"), 1200);
@@ -155,6 +173,11 @@ export default function PrestamoViewPage() {
       await queryClient.invalidateQueries({
         queryKey: ["cronograma-pagos", prestamoId],
       });
+      await queryClient.invalidateQueries({
+        queryKey: ["prestamo-inversionista", prestamoId],
+      });
+      await queryClient.invalidateQueries({ queryKey: ["inversionista"] });
+      await queryClient.invalidateQueries({ queryKey: ["pago-beneficiario"] });
 
       setActionStatus({
         type: "success",
@@ -632,7 +655,7 @@ export default function PrestamoViewPage() {
         </div>
 
         {/* Associated Entities Information */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
           {/* Cliente */}
           {cliente && (
             <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-start gap-4">
@@ -694,9 +717,74 @@ export default function PrestamoViewPage() {
               <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider block mb-1">
                 Inversionistas
               </span>
-              <p className="text-base font-bold text-gray-900 break-words leading-snug">
-                {nombresInversionistas || "No especificado"}
-              </p>
+              {prestamoInversionistas && prestamoInversionistas.length > 0 ? (
+                <ul className="space-y-1.5 mt-1">
+                  {prestamoInversionistas.map((pi) => (
+                    <li
+                      key={pi.id_inversionista}
+                      className="text-sm text-gray-800 flex items-center justify-between gap-2"
+                    >
+                      <Link
+                        href={`/inversionista/${pi.id_inversionista}`}
+                        className="font-semibold text-gray-900 hover:text-blue-600 truncate"
+                      >
+                        {pi.nombre_completo || `ID: ${pi.id_inversionista}`}
+                      </Link>
+                      <span className="text-xs text-gray-500 whitespace-nowrap">
+                        {formatCurrency(pi.monto_invertido)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-base font-bold text-gray-900 break-words leading-snug">
+                  {nombresInversionistas || "No especificado"}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* Intermediario */}
+          <div className="bg-white rounded-2xl p-5 border border-gray-200/80 shadow-sm flex items-start gap-4">
+            <div className="p-3 bg-purple-50 text-purple-600 rounded-xl mt-0.5">
+              <svg
+                className="w-5 h-5"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197M13 7a4 4 0 11-8 0 4 4 0 018 0z"
+                />
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider block mb-1">
+                Intermediario
+              </span>
+              {intermediario ? (
+                <>
+                  <Link
+                    href={`/intermediario/${intermediario.id}`}
+                    className="text-base font-bold text-gray-900 hover:text-blue-600 transition-colors"
+                  >
+                    {intermediario.nombre_completo}
+                  </Link>
+                  <p className="text-xs text-purple-700 bg-purple-50 border border-purple-100 rounded-md px-2 py-0.5 inline-block mt-1.5 font-medium">
+                    {formatComisionIntermediario(
+                      prestamo.tipo_comision_intermediario,
+                      prestamo.valor_comision_intermediario
+                    )}
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm italic text-gray-400 mt-1">
+                  Sin intermediario
+                </p>
+              )}
             </div>
           </div>
 
@@ -738,6 +826,41 @@ export default function PrestamoViewPage() {
             </div>
           </div>
         </div>
+
+        {/* Pending Payouts Banner for this Loan */}
+        {liquidacionesPrestamo.filter((l) => l.estado === "pendiente").length >
+          0 && (
+          <div className="bg-amber-50 border border-amber-200 rounded-2xl px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="text-sm text-amber-900">
+              <span className="font-semibold">
+                {
+                  liquidacionesPrestamo.filter((l) => l.estado === "pendiente")
+                    .length
+                }{" "}
+                liquidación(es) pendiente(s)
+              </span>{" "}
+              para este préstamo por un total de{" "}
+              <span className="font-bold">
+                {formatCurrency(
+                  liquidacionesPrestamo
+                    .filter((l) => l.estado === "pendiente")
+                    .reduce(
+                      (acc, item) =>
+                        acc + (parseFloat(item.monto_total || "0") || 0),
+                      0
+                    )
+                )}
+              </span>
+              .
+            </div>
+            <Link
+              href="/liquidaciones"
+              className="inline-flex items-center justify-center px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold transition-colors whitespace-nowrap"
+            >
+              Ir a Liquidaciones →
+            </Link>
+          </div>
+        )}
 
         {/* Payment Schedule Section */}
         {cronogramaPagos && (
@@ -906,10 +1029,20 @@ export default function PrestamoViewPage() {
             await queryClient.invalidateQueries({
               queryKey: ["cronograma-pagos", prestamoId],
             });
+            await queryClient.invalidateQueries({
+              queryKey: ["prestamo-inversionista", prestamoId],
+            });
+            await queryClient.invalidateQueries({
+              queryKey: ["inversionista"],
+            });
+            await queryClient.invalidateQueries({
+              queryKey: ["pago-beneficiario"],
+            });
 
             setActionStatus({
               type: "success",
-              message: "Pago registrado exitosamente.",
+              message:
+                "Pago registrado y liquidaciones pendientes generadas exitosamente.",
             });
             setTimeout(() => setActionStatus(null), 3000);
           } catch (error) {

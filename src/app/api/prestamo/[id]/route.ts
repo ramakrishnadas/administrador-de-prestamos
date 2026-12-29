@@ -10,6 +10,10 @@ import {
   parsePositiveInt,
   requireAuth,
 } from "@/app/lib/server/apiUtils";
+import {
+  parseIntermediarioCommission,
+  round2,
+} from "@/app/lib/server/commissionUtils";
 
 const ALLOWED_FREQUENCIES = new Set(["semanal", "quincenal", "mensual"]);
 
@@ -79,6 +83,8 @@ export async function PUT(
       saldo?: unknown;
       fecha_inicio?: unknown;
       fecha_fin?: unknown;
+      tipo_comision_intermediario?: unknown;
+      valor_comision_intermediario?: unknown;
       inversionistas?: InversionistaPayload[];
     }>(request);
     if (!parsedBody.ok) return parsedBody.response;
@@ -95,6 +101,8 @@ export async function PUT(
       saldo,
       fecha_inicio,
       fecha_fin,
+      tipo_comision_intermediario,
+      valor_comision_intermediario,
       inversionistas,
     } = parsedBody.data;
 
@@ -124,8 +132,8 @@ export async function PUT(
       return NextResponse.json({ error: "Invalid id_aval" }, { status: 400 });
     }
 
-    const montoNum = parseFloat(String(monto ?? ""));
-    const saldoNum = parseFloat(String(saldo ?? ""));
+    const montoNum = round2(parseFloat(String(monto ?? "")));
+    const saldoNum = round2(parseFloat(String(saldo ?? "")));
     const tasaPercent = parseFloat(String(tasa_interes ?? ""));
     const plazoNum = parseInt(String(plazo ?? "0"), 10);
 
@@ -158,6 +166,12 @@ export async function PUT(
       );
     }
 
+    const commission = parseIntermediarioCommission(
+      intermediarioRes.value,
+      tipo_comision_intermediario,
+      valor_comision_intermediario
+    );
+
     const fechaInicio =
       typeof fecha_inicio === "string" && fecha_inicio.trim() !== ""
         ? fecha_inicio
@@ -171,6 +185,14 @@ export async function PUT(
     await client.sql`BEGIN`;
 
     try {
+      const prevLoanRes = await client.sql<Prestamo>`
+        SELECT * FROM prestamo WHERE id = ${parsedId} FOR UPDATE;
+      `;
+
+      if (prevLoanRes.rows.length === 0) {
+        throw new HttpError(404, "Prestamo not found");
+      }
+
       const data = await client.sql<Prestamo>`
         UPDATE prestamo
         SET id_cliente = ${clienteId},
@@ -184,23 +206,35 @@ export async function PUT(
             saldo = ${saldoNum},
             fecha_inicio = ${fechaInicio},
             fecha_fin = ${fechaFin},
+            tipo_comision_intermediario = ${commission.tipo},
+            valor_comision_intermediario = ${commission.valor},
             updated_at = now()
         WHERE id = ${parsedId}
-        RETURNING id, id_cliente, id_tipo_prestamo, id_intermediario, id_aval, monto, tasa_interes, periodicidad, plazo, saldo, fecha_inicio, fecha_fin;
+        RETURNING *;
       `;
 
-      if (data.rows.length === 0) {
-        throw new HttpError(404, "Prestamo not found");
-      }
-
       if (Array.isArray(inversionistas)) {
-        await client.sql`
-          DELETE FROM prestamo_inversionista WHERE id_prestamo = ${parsedId};
+        const pagosCountRes = await client.sql<{ count: number }>`
+          SELECT COUNT(*)::int AS count FROM pago WHERE id_prestamo = ${parsedId};
         `;
+        if (Number(pagosCountRes.rows[0]?.count ?? 0) > 0) {
+          throw new HttpError(
+            409,
+            "No se pueden modificar los inversionistas de un préstamo que ya tiene pagos registrados."
+          );
+        }
+
+        const normalizedInvestors: {
+          invId: number;
+          montoInv: number;
+          ganInv: number;
+          ganAdm: number;
+        }[] = [];
+        const seen = new Set<number>();
 
         for (const inv of inversionistas) {
           const invId = parsePositiveInt(inv.id_inversionista);
-          const montoInv = parseFloat(String(inv.monto_invertido));
+          const montoInv = round2(parseFloat(String(inv.monto_invertido)));
           const ganInv = parseFloat(String(inv.ganancia_inversionista));
           const ganAdm = parseFloat(String(inv.ganancia_administrador));
 
@@ -215,16 +249,156 @@ export async function PUT(
           ) {
             throw new HttpError(400, "Datos de inversionista inválidos");
           }
+          if (seen.has(invId)) {
+            throw new HttpError(
+              400,
+              "No se puede repetir el mismo inversionista en un préstamo"
+            );
+          }
+          seen.add(invId);
+          normalizedInvestors.push({ invId, montoInv, ganInv, ganAdm });
+        }
+
+        // Refund previous investors' capital before re-allocating
+        const prevInvs = await client.sql<{
+          id_inversionista: number;
+          saldo_invertido: string;
+        }>`
+          SELECT id_inversionista, saldo_invertido
+          FROM prestamo_inversionista
+          WHERE id_prestamo = ${parsedId}
+          ORDER BY id_inversionista ASC;
+        `;
+
+        for (const prev of prevInvs.rows) {
+          const refundAmt = round2(
+            parseFloat(String(prev.saldo_invertido ?? "0")) || 0
+          );
+          if (refundAmt > 0) {
+            await client.sql`
+              UPDATE inversionista
+              SET saldo = saldo + ${refundAmt}, updated_at = now()
+              WHERE id = ${prev.id_inversionista};
+            `;
+          }
+        }
+
+        await client.sql`
+          DELETE FROM movimiento_inversionista
+          WHERE id_prestamo = ${parsedId} AND tipo = 'inversion_prestamo';
+        `;
+        await client.sql`
+          DELETE FROM prestamo_inversionista WHERE id_prestamo = ${parsedId};
+        `;
+
+        normalizedInvestors.sort((a, b) => a.invId - b.invId);
+
+        for (const inv of normalizedInvestors) {
+          const invRes = await client.sql<{
+            id: number;
+            nombre_completo: string;
+            saldo: string;
+          }>`
+            SELECT id, nombre_completo, saldo
+            FROM inversionista
+            WHERE id = ${inv.invId}
+            FOR UPDATE;
+          `;
+          if (invRes.rows.length === 0) {
+            throw new HttpError(
+              404,
+              `Inversionista #${inv.invId} no encontrado`
+            );
+          }
+
+          const saldoDisp =
+            parseFloat(String(invRes.rows[0].saldo ?? "0")) || 0;
+          if (saldoDisp + 0.001 < inv.montoInv) {
+            throw new HttpError(
+              400,
+              `Saldo insuficiente para ${invRes.rows[0].nombre_completo}: disponible $${saldoDisp.toFixed(2)}, requerido $${inv.montoInv.toFixed(2)}.`
+            );
+          }
+
+          await client.sql`
+            UPDATE inversionista
+            SET saldo = GREATEST(0, saldo - ${inv.montoInv}), updated_at = now()
+            WHERE id = ${inv.invId};
+          `;
 
           await client.sql`
             INSERT INTO prestamo_inversionista (
-              id_prestamo, id_inversionista, monto_invertido,
+              id_prestamo, id_inversionista, monto_invertido, saldo_invertido,
               ganancia_inversionista, ganancia_administrador
             )
             VALUES (
-              ${parsedId}, ${invId}, ${montoInv}, ${ganInv}, ${ganAdm}
+              ${parsedId}, ${inv.invId}, ${inv.montoInv}, ${inv.montoInv},
+              ${inv.ganInv}, ${inv.ganAdm}
             );
           `;
+
+          await client.sql`
+            INSERT INTO movimiento_inversionista (
+              id_inversionista, id_prestamo, tipo, monto, fecha, notas
+            )
+            VALUES (
+              ${inv.invId}, ${parsedId}, 'inversion_prestamo', ${inv.montoInv},
+              ${fechaInicio}, ${`Inversión en préstamo #${parsedId}`}
+            );
+          `;
+        }
+      }
+
+      // Sync pending origination-only intermediary payout if commission config changed
+      const settledOrigRes = await client.sql<{ count: number }>`
+        SELECT COUNT(*)::int AS count
+        FROM pago_beneficiario
+        WHERE id_prestamo = ${parsedId}
+          AND id_pago IS NULL
+          AND tipo_beneficiario = 'intermediario'
+          AND estado IN ('pagado', 'reinvirtio', 'mixto');
+      `;
+      if (Number(settledOrigRes.rows[0]?.count ?? 0) === 0) {
+        await client.sql`
+          DELETE FROM pago_beneficiario
+          WHERE id_prestamo = ${parsedId}
+            AND id_pago IS NULL
+            AND tipo_beneficiario = 'intermediario'
+            AND estado = 'pendiente';
+        `;
+
+        if (
+          intermediarioRes.value &&
+          (commission.tipo === "monto_fijo" ||
+            commission.tipo === "porcentaje_monto") &&
+          commission.valor !== null
+        ) {
+          const comisionMonto =
+            commission.tipo === "monto_fijo"
+              ? round2(commission.valor)
+              : round2(montoNum * commission.valor);
+
+          if (comisionMonto > 0) {
+            const notas =
+              commission.tipo === "monto_fijo"
+                ? `Comisión fija por originación de préstamo #${parsedId}`
+                : `Comisión ${(commission.valor * 100).toFixed(2)}% del monto de préstamo #${parsedId}`;
+
+            await client.sql`
+              INSERT INTO pago_beneficiario (
+                id_prestamo, id_pago, tipo_beneficiario,
+                id_inversionista, id_intermediario,
+                monto_capital, monto_ganancia, monto_total,
+                estado, destino_capital, destino_ganancia, notas
+              )
+              VALUES (
+                ${parsedId}, NULL, 'intermediario',
+                NULL, ${intermediarioRes.value},
+                0.00, ${comisionMonto}, ${comisionMonto},
+                'pendiente', 'no_aplica', NULL, ${notas}
+              );
+            `;
+          }
         }
       }
 
@@ -272,6 +446,53 @@ export async function DELETE(
         throw new HttpError(404, "Prestamo not found");
       }
 
+      const settledPayouts = await client.sql<{ count: number }>`
+        SELECT COUNT(*)::int AS count
+        FROM pago_beneficiario
+        WHERE id_prestamo = ${parsedId}
+          AND estado IN ('pagado', 'reinvirtio', 'mixto');
+      `;
+      if (Number(settledPayouts.rows[0]?.count ?? 0) > 0) {
+        throw new HttpError(
+          409,
+          "No se puede eliminar este préstamo porque tiene liquidaciones ya pagadas o reinvertidas. Revierte las liquidaciones primero."
+        );
+      }
+
+      const activeInvs = await client.sql<{
+        id_inversionista: number;
+        saldo_invertido: string;
+      }>`
+        SELECT id_inversionista, saldo_invertido
+        FROM prestamo_inversionista
+        WHERE id_prestamo = ${parsedId}
+        ORDER BY id_inversionista ASC;
+      `;
+
+      const today = new Date().toISOString().split("T")[0];
+      for (const inv of activeInvs.rows) {
+        const refundAmt = round2(
+          parseFloat(String(inv.saldo_invertido ?? "0")) || 0
+        );
+        if (refundAmt > 0) {
+          await client.sql`
+            UPDATE inversionista
+            SET saldo = saldo + ${refundAmt}, updated_at = now()
+            WHERE id = ${inv.id_inversionista};
+          `;
+          await client.sql`
+            INSERT INTO movimiento_inversionista (
+              id_inversionista, tipo, monto, fecha, notas
+            )
+            VALUES (
+              ${inv.id_inversionista}, 'retorno_capital', ${refundAmt}, ${today},
+              ${`Devolución de capital por eliminación de préstamo #${parsedId}`}
+            );
+          `;
+        }
+      }
+
+      await client.sql`DELETE FROM pago_beneficiario WHERE id_prestamo = ${parsedId};`;
       await client.sql`DELETE FROM cronograma_pagos WHERE id_prestamo = ${parsedId};`;
       await client.sql`DELETE FROM pago WHERE id_prestamo = ${parsedId};`;
       await client.sql`DELETE FROM prestamo_inversionista WHERE id_prestamo = ${parsedId};`;
