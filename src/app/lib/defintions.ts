@@ -65,6 +65,8 @@ export type Prestamo = {
   tipo_comision_intermediario?: TipoComisionIntermediario | null;
   valor_comision_intermediario?: string | null;
   ultimo_pago?: string | Date | null;
+  cliente_nombre?: string | null;
+  tipo_prestamo_nombre?: string | null;
   created_at: string | Date;
   updated_at: string | Date;
 };
@@ -260,4 +262,16 @@ export type AuditLogEntry = {
   descripcion: string;
   detalles: Record<string, unknown> | null;
   created_at: string | Date;
+};
+
+export type PrestamoDetailBundle = {
+  prestamo: Prestamo;
+  tipo_prestamo_nombre: string;
+  cliente: Cliente | null;
+  aval: Aval | null;
+  intermediario: Intermediario | null;
+  inversionistas: PrestamoInversionista[];
+  cronograma: CronogramaPagos[];
+  pagos: Pago[];
+  liquidaciones: PagoBeneficiario[];
 };

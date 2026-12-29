@@ -261,6 +261,7 @@ CREATE INDEX IF NOT EXISTS idx_mov_inv_id_inversionista_fecha ON movimiento_inve
 CREATE INDEX IF NOT EXISTS idx_mov_inv_id_prestamo ON movimiento_inversionista(id_prestamo);
 CREATE INDEX IF NOT EXISTS idx_mov_inv_id_pago_beneficiario ON movimiento_inversionista(id_pago_beneficiario);
 CREATE INDEX IF NOT EXISTS idx_audit_log_created_at ON audit_log(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_log_created_id ON audit_log(created_at DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_log_id_usuario ON audit_log(id_usuario);
 CREATE INDEX IF NOT EXISTS idx_audit_log_entidad ON audit_log(entidad);
 CREATE INDEX IF NOT EXISTS idx_audit_log_accion ON audit_log(accion);
@@ -281,7 +282,9 @@ SELECT
   COALESCE(pb_agg.ganancias_pagadas, 0.00)::NUMERIC(12, 2) AS ganancias_pagadas,
   COALESCE(pb_agg.ganancias_reinvertidas, 0.00)::NUMERIC(12, 2) AS ganancias_reinvertidas,
   COALESCE(mov_agg.total_depositado, 0.00)::NUMERIC(12, 2) AS total_depositado,
-  COALESCE(mov_agg.total_retirado, 0.00)::NUMERIC(12, 2) AS total_retirado
+  COALESCE(mov_agg.total_retirado, 0.00)::NUMERIC(12, 2) AS total_retirado,
+  i.created_at,
+  i.updated_at
 FROM inversionista i
 LEFT JOIN (
   SELECT

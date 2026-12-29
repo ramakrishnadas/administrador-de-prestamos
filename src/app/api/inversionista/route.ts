@@ -37,19 +37,9 @@ export async function GET() {
 
   try {
     const data = await sql<Inversionista>`
-      SELECT
-        i.*,
-        v.saldo_disponible,
-        v.capital_invertido,
-        v.balance_total,
-        v.pendiente_por_liquidar,
-        v.ganancias_pagadas,
-        v.ganancias_reinvertidas,
-        v.total_depositado,
-        v.total_retirado
-      FROM inversionista i
-      LEFT JOIN v_resumen_inversionista v ON v.id = i.id
-      ORDER BY i.id ASC;
+      SELECT v.*, v.saldo_disponible AS saldo
+      FROM v_resumen_inversionista v
+      ORDER BY v.id ASC;
     `;
     return NextResponse.json(data.rows);
   } catch (error) {

@@ -20,14 +20,18 @@ export async function GET(request: Request) {
   try {
     const url = new URL(request.url);
     const idInvParam = url.searchParams.get("id_inversionista");
+    const limitParam = url.searchParams.get("limit");
     const idInv = idInvParam ? parsePositiveInt(idInvParam) : null;
+    const parsedLimit = limitParam ? parsePositiveInt(limitParam) : null;
 
-    if (idInvParam && !idInv) {
+    if ((idInvParam && !idInv) || (limitParam && !parsedLimit)) {
       return NextResponse.json(
-        { error: "Invalid id_inversionista" },
+        { error: "Parámetro de consulta inválido" },
         { status: 400 }
       );
     }
+
+    const safeLimit = parsedLimit ? Math.min(parsedLimit, 5000) : 2000;
 
     const data = await sql<MovimientoInversionista>`
       SELECT
@@ -39,7 +43,8 @@ export async function GET(request: Request) {
       LEFT JOIN prestamo p ON p.id = m.id_prestamo
       LEFT JOIN cliente c ON c.id = p.id_cliente
       WHERE (${idInv}::int IS NULL OR m.id_inversionista = ${idInv})
-      ORDER BY m.fecha DESC, m.id DESC;
+      ORDER BY m.fecha DESC, m.id DESC
+      LIMIT ${safeLimit};
     `;
 
     return NextResponse.json(data.rows);

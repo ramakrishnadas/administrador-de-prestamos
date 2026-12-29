@@ -9,6 +9,7 @@ import {
   fetchPrestamoById,
   fetchPrestamoInversionistasByPrestamoId,
   fetchTiposPrestamo,
+  formatCurrency,
   formatDateInput,
   generateAmortizationSchedule,
   generateReditosSchedule,
@@ -90,6 +91,7 @@ export default function PrestamoForm({
   const [showSubmitButton, setShowSubmitButton] = useState(false);
 
   const investorsTouchedRef = useRef(false);
+  const scheduleRegeneratedRef = useRef(false);
   const redirectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const router = useRouter();
@@ -440,7 +442,7 @@ export default function PrestamoForm({
       }));
 
       const cronogramaPayload =
-        !id && paymentSchedule.length > 0
+        (!id || scheduleRegeneratedRef.current) && paymentSchedule.length > 0
           ? paymentSchedule.map((pago) => {
               const saldoCapitalInicial = parseFloat(
                 pago.saldo_capital_inicial
@@ -495,6 +497,12 @@ export default function PrestamoForm({
       await queryClient.invalidateQueries({ queryKey: ["pago-beneficiario"] });
       if (id) {
         await queryClient.invalidateQueries({ queryKey: ["prestamo", id] });
+        await queryClient.invalidateQueries({
+          queryKey: ["prestamo-detail", id],
+        });
+        await queryClient.invalidateQueries({
+          queryKey: ["cronograma-pagos", id],
+        });
         await queryClient.invalidateQueries({
           queryKey: ["prestamo-inversionista", id],
         });
@@ -570,8 +578,7 @@ export default function PrestamoForm({
       selector: (row: PaymentScheduleRow) => row.saldo_capital_inicial,
       sortable: true,
       minWidth: "145px",
-      format: (row: PaymentScheduleRow) =>
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.saldo_capital_inicial)),
+      format: (row: PaymentScheduleRow) => formatCurrency(row.saldo_capital_inicial),
       sortFunction: (a: PaymentScheduleRow, b: PaymentScheduleRow) => parseFloat(a.saldo_capital_inicial) - parseFloat(b.saldo_capital_inicial),
     },
     {
@@ -579,8 +586,7 @@ export default function PrestamoForm({
       selector: (row: PaymentScheduleRow) => row.pago_capital,
       sortable: true,
       minWidth: "140px",
-      format: (row: PaymentScheduleRow) =>
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.pago_capital)),
+      format: (row: PaymentScheduleRow) => formatCurrency(row.pago_capital),
       sortFunction: (a: PaymentScheduleRow, b: PaymentScheduleRow) => parseFloat(a.pago_capital) - parseFloat(b.pago_capital),
     },
     {
@@ -588,8 +594,7 @@ export default function PrestamoForm({
       selector: (row: PaymentScheduleRow) => row.pago_interes,
       sortable: true,
       minWidth: "150px",
-      format: (row: PaymentScheduleRow) =>
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.pago_interes)),
+      format: (row: PaymentScheduleRow) => formatCurrency(row.pago_interes),
       sortFunction: (a: PaymentScheduleRow, b: PaymentScheduleRow) => parseFloat(a.pago_interes) - parseFloat(b.pago_interes),
     },
     {
@@ -597,8 +602,7 @@ export default function PrestamoForm({
       selector: (row: PaymentScheduleRow) => row.monto_cuota,
       sortable: true,
       minWidth: "155px",
-      format: (row: PaymentScheduleRow) =>
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.monto_cuota)),
+      format: (row: PaymentScheduleRow) => formatCurrency(row.monto_cuota),
       sortFunction: (a: PaymentScheduleRow, b: PaymentScheduleRow) => parseFloat(a.monto_cuota) - parseFloat(b.monto_cuota),
     },
     {
@@ -606,8 +610,7 @@ export default function PrestamoForm({
       selector: (row: PaymentScheduleRow) => row.saldo_capital_final,
       sortable: true,
       minWidth: "200px",
-      format: (row: PaymentScheduleRow) =>
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.saldo_capital_final)),
+      format: (row: PaymentScheduleRow) => formatCurrency(row.saldo_capital_final),
       sortFunction: (a: PaymentScheduleRow, b: PaymentScheduleRow) => parseFloat(a.saldo_capital_final) - parseFloat(b.saldo_capital_final),
     },
     {
@@ -839,7 +842,7 @@ export default function PrestamoForm({
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-gray-900 bg-white px-2 py-0.5 rounded border border-gray-200">
-                            {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(inv.monto_invertido))}
+                            {formatCurrency(inv.monto_invertido)}
                           </span>
                           <button
                             type="button"
@@ -883,7 +886,7 @@ export default function PrestamoForm({
                 <input
                   type="text"
                   name="monto"
-                  value={new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(formData.monto || "0") || 0)}
+                  value={formatCurrency(formData.monto)}
                   readOnly
                   className="w-full border border-gray-200 rounded-lg pl-3 pr-10 py-2 text-gray-500 bg-gray-50 cursor-not-allowed text-sm focus:outline-none"
                 />
@@ -1154,7 +1157,7 @@ export default function PrestamoForm({
                       : `Pago ${frequency}`}
                   </p>
                   <p className="text-2xl font-bold text-blue-700 mt-1">
-                    {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(result?.paymentPerPeriod || "0"))}
+                    {formatCurrency(result?.paymentPerPeriod)}
                   </p>
                 </div>
 
@@ -1165,7 +1168,7 @@ export default function PrestamoForm({
                       : "Total a pagar"}
                   </p>
                   <p className="text-2xl font-bold text-gray-900 mt-1">
-                    {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(result?.totalToPay || "0"))}
+                    {formatCurrency(result?.totalToPay)}
                   </p>
                 </div>
 
@@ -1214,6 +1217,7 @@ export default function PrestamoForm({
                 type="button"
                 className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-semibold transition-all shadow-md shadow-blue-500/10 hover:shadow-lg hover:shadow-blue-500/20 active:scale-98 cursor-pointer"
                 onClick={() => {
+                  scheduleRegeneratedRef.current = true;
                   setShowSubmitButton(true);
                   setShowPaymentScheduleModal(false);
                 }}

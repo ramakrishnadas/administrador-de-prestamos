@@ -28,6 +28,7 @@ export async function GET(request: Request) {
     const idInvParam = url.searchParams.get("id_inversionista");
     const idInterParam = url.searchParams.get("id_intermediario");
     const idPrestamoParam = url.searchParams.get("id_prestamo");
+    const limitParam = url.searchParams.get("limit");
 
     if (estadoParam && !ALLOWED_ESTADOS.has(estadoParam)) {
       return NextResponse.json({ error: "Estado inválido" }, { status: 400 });
@@ -42,17 +43,21 @@ export async function GET(request: Request) {
     const idInv = idInvParam ? parsePositiveInt(idInvParam) : null;
     const idInter = idInterParam ? parsePositiveInt(idInterParam) : null;
     const idPrestamo = idPrestamoParam ? parsePositiveInt(idPrestamoParam) : null;
+    const parsedLimit = limitParam ? parsePositiveInt(limitParam) : null;
 
     if (
       (idInvParam && !idInv) ||
       (idInterParam && !idInter) ||
-      (idPrestamoParam && !idPrestamo)
+      (idPrestamoParam && !idPrestamo) ||
+      (limitParam && !parsedLimit)
     ) {
       return NextResponse.json(
         { error: "Parámetro de filtro inválido" },
         { status: 400 }
       );
     }
+
+    const safeLimit = parsedLimit ? Math.min(parsedLimit, 5000) : 2000;
 
     const data = await sql<PagoBeneficiario>`
       SELECT
@@ -82,7 +87,8 @@ export async function GET(request: Request) {
       ORDER BY
         CASE WHEN pb.estado = 'pendiente' THEN 0 ELSE 1 END ASC,
         pb.created_at DESC,
-        pb.id DESC;
+        pb.id DESC
+      LIMIT ${safeLimit};
     `;
 
     return NextResponse.json(data.rows);

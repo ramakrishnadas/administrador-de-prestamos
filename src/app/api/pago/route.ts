@@ -8,13 +8,23 @@ import {
 import { sql } from "@vercel/postgres";
 import { NextResponse } from "next/server";
 
-export async function GET() {
+export async function GET(request: Request) {
   const authError = await requireAuth();
   if (authError) return authError;
 
   try {
+    const url = new URL(request.url);
+    const limitParam = url.searchParams.get("limit");
+    const parsedLimit = limitParam ? parsePositiveInt(limitParam) : null;
+    if (limitParam && !parsedLimit) {
+      return NextResponse.json({ error: "Parámetro limit inválido" }, { status: 400 });
+    }
+    const safeLimit = parsedLimit ? Math.min(parsedLimit, 5000) : 2000;
+
     const data = await sql<Pago>`
-      SELECT * FROM pago ORDER BY fecha DESC, id DESC;
+      SELECT * FROM pago
+      ORDER BY fecha DESC, id DESC
+      LIMIT ${safeLimit};
     `;
     return NextResponse.json(data.rows);
   } catch (error) {

@@ -48,19 +48,9 @@ export async function GET(
     }
 
     const data = await sql<Inversionista>`
-      SELECT
-        i.*,
-        v.saldo_disponible,
-        v.capital_invertido,
-        v.balance_total,
-        v.pendiente_por_liquidar,
-        v.ganancias_pagadas,
-        v.ganancias_reinvertidas,
-        v.total_depositado,
-        v.total_retirado
-      FROM inversionista i
-      LEFT JOIN v_resumen_inversionista v ON v.id = i.id
-      WHERE i.id = ${parsedId};
+      SELECT v.*, v.saldo_disponible AS saldo
+      FROM v_resumen_inversionista v
+      WHERE v.id = ${parsedId};
     `;
 
     if (data.rows.length === 0) {

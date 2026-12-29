@@ -4,7 +4,7 @@ import { useState } from "react";
 import { format } from "date-fns";
 import DataTable from "react-data-table-component";
 import { Frequency, PaymentDayRule, PaymentScheduleRow } from "../lib/defintions";
-import { generateAmortizationSchedule, parseDiasPago } from "../lib/helpers";
+import { formatCurrency, generateAmortizationSchedule, parseDiasPago } from "../lib/helpers";
 import PaymentDaysSelector from "../components/PaymentDaysSelector";
 import {
   dataTableCustomStyles,
@@ -12,12 +12,6 @@ import {
   PAGINATION_ROWS_OPTIONS,
   paginationComponentOptions,
 } from "../lib/tableStyles";
-
-const formatCurrency = (value: number) =>
-  new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(value);
 
 type CalculatorSummary = {
   totalToPay: number;

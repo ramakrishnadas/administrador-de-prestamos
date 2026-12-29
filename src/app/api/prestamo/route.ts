@@ -44,8 +44,14 @@ export async function GET() {
 
   try {
     const data = await sql<Prestamo>`
-      SELECT p.*, lp.ultimo_pago
+      SELECT
+        p.*,
+        lp.ultimo_pago,
+        c.nombre_completo AS cliente_nombre,
+        tp.nombre AS tipo_prestamo_nombre
       FROM prestamo p
+      LEFT JOIN cliente c ON c.id = p.id_cliente
+      LEFT JOIN tipo_prestamo tp ON tp.id = p.id_tipo_prestamo
       LEFT JOIN (
         SELECT id_prestamo, MAX(fecha) AS ultimo_pago
         FROM pago

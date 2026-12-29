@@ -1,13 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { Cliente, Prestamo, TipoPrestamo } from "../lib/defintions";
+import { Prestamo } from "../lib/defintions";
 import DataTable from "react-data-table-component";
-import React from "react";
+import React, { useMemo } from "react";
 import {
-  fetchClientes,
   fetchPrestamos,
-  fetchTiposPrestamo,
+  formatCurrency,
   formatDateString,
   toTitleCaseWord,
 } from "../lib/helpers";
@@ -26,7 +25,8 @@ export default function PrestamosPage() {
   const [filterText, setFilterText] = React.useState("");
   const [resetPaginationToggle, setResetPaginationToggle] =
     React.useState(false);
-  const [tipoPrestamoFilter, setTipoPrestamoFilter] = React.useState<string>("Todos");
+  const [tipoPrestamoFilter, setTipoPrestamoFilter] =
+    React.useState<string>("Todos");
 
   const handleClear = () => {
     if (filterText) {
@@ -36,27 +36,34 @@ export default function PrestamosPage() {
   };
 
   const {
-    data: prestamos,
-    isLoading: isLoadingPrestamos,
-    isError: isErrorPrestamos,
-    refetch: refetchPrestamos,
+    data: prestamos = [],
+    isLoading,
+    isError,
+    refetch,
   } = useQuery({ queryKey: ["prestamo"], queryFn: fetchPrestamos });
 
-  const {
-    data: tipoprestamos,
-    isLoading: isLoadingTipoPrestamos,
-    isError: isErrorTipos,
-    refetch: refetchTipos,
-  } = useQuery({ queryKey: ["tipo_prestamo"], queryFn: fetchTiposPrestamo });
+  const availableTipos = useMemo(() => {
+    const names = new Set<string>(["Financiamiento", "Reditos"]);
+    for (const p of prestamos) {
+      if (p.tipo_prestamo_nombre) names.add(p.tipo_prestamo_nombre);
+    }
+    return Array.from(names);
+  }, [prestamos]);
 
-  const {
-    data: clientes,
-    isLoading: isLoadingClientes,
-    isError: isErrorClientes,
-    refetch: refetchClientes,
-  } = useQuery({ queryKey: ["cliente"], queryFn: fetchClientes });
+  const filteredItems = useMemo(() => {
+    const q = filterText.trim().toLowerCase();
+    return prestamos.filter((p: Prestamo) => {
+      const clientName = (p.cliente_nombre ?? "").toLowerCase();
+      const matchesTextFilter = !q || clientName.includes(q);
+      const matchesTipoPrestamoFilter =
+        tipoPrestamoFilter === "Todos" ||
+        p.tipo_prestamo_nombre === tipoPrestamoFilter;
 
-  if (isLoadingPrestamos || isLoadingTipoPrestamos || isLoadingClientes) {
+      return matchesTextFilter && matchesTipoPrestamoFilter;
+    });
+  }, [prestamos, filterText, tipoPrestamoFilter]);
+
+  if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <p className="text-base font-medium text-gray-500">Cargando...</p>
@@ -64,7 +71,7 @@ export default function PrestamosPage() {
     );
   }
 
-  if (isErrorPrestamos || isErrorTipos || isErrorClientes) {
+  if (isError) {
     return (
       <div className="max-w-7xl mx-auto">
         <div className="bg-red-50 border border-red-200 rounded-2xl p-6 text-center space-y-3">
@@ -73,11 +80,7 @@ export default function PrestamosPage() {
           </p>
           <button
             type="button"
-            onClick={() => {
-              refetchPrestamos();
-              refetchTipos();
-              refetchClientes();
-            }}
+            onClick={() => refetch()}
             className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-sm font-semibold transition-colors cursor-pointer"
           >
             Reintentar
@@ -109,10 +112,7 @@ export default function PrestamosPage() {
     { name: "ID", selector: (row: Prestamo) => row.id, width: "58px", id: "id" },
     {
       name: "Cliente",
-      selector: (row: Prestamo) => {
-        const cliente = clientes?.find((c: Cliente) => c.id === row.id_cliente);
-        return cliente?.nombre_completo ?? "";
-      },
+      selector: (row: Prestamo) => row.cliente_nombre ?? "",
       sortable: true,
       minWidth: "165px",
       grow: 2,
@@ -120,12 +120,7 @@ export default function PrestamosPage() {
     },
     {
       name: "Tipo de Préstamo",
-      selector: (row: Prestamo) => {
-        const tipoPrestamo = tipoprestamos?.find(
-          (tipo: TipoPrestamo) => tipo.id === row.id_tipo_prestamo
-        );
-        return tipoPrestamo?.nombre ?? "";
-      },
+      selector: (row: Prestamo) => row.tipo_prestamo_nombre ?? "",
       minWidth: "170px",
       sortable: true,
     },
@@ -134,11 +129,7 @@ export default function PrestamosPage() {
       selector: (row: Prestamo) => row.monto,
       sortable: true,
       minWidth: "130px",
-      format: (row: Prestamo) =>
-        new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: "USD",
-        }).format(parseFloat(row.monto)),
+      format: (row: Prestamo) => formatCurrency(row.monto),
       sortFunction: (a: Prestamo, b: Prestamo) =>
         parseFloat(a.monto) - parseFloat(b.monto),
     },
@@ -166,11 +157,7 @@ export default function PrestamosPage() {
       selector: (row: Prestamo) => row.saldo,
       sortable: true,
       minWidth: "130px",
-      format: (row: Prestamo) =>
-        new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: "USD",
-        }).format(parseFloat(row.saldo)),
+      format: (row: Prestamo) => formatCurrency(row.saldo),
       sortFunction: (a: Prestamo, b: Prestamo) =>
         parseFloat(a.saldo) - parseFloat(b.saldo),
     },
@@ -196,21 +183,6 @@ export default function PrestamosPage() {
       ),
     },
   ];
-
-  const filteredItems = (prestamos ?? []).filter((p: Prestamo) => {
-    const cliente = clientes?.find((c: Cliente) => c.id === p.id_cliente);
-    const clientName = cliente ? cliente.nombre_completo.toLowerCase() : "";
-    const tipoPrestamo = tipoprestamos?.find(
-      (tipo: TipoPrestamo) => tipo.id === p.id_tipo_prestamo
-    );
-
-    const matchesTextFilter = clientName.includes(filterText.toLowerCase());
-    const matchesTipoPrestamoFilter =
-      tipoPrestamoFilter === "Todos" ||
-      tipoPrestamo?.nombre === tipoPrestamoFilter;
-
-    return matchesTextFilter && matchesTipoPrestamoFilter;
-  });
 
   return (
     <div className="max-w-7xl mx-auto space-y-4">
@@ -257,9 +229,9 @@ export default function PrestamosPage() {
               className="border border-gray-300 rounded-lg px-3 py-1.5 text-sm text-gray-900 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all cursor-pointer"
             >
               <option value="Todos">Todos</option>
-              {(tipoprestamos ?? []).map((tp: TipoPrestamo) => (
-                <option key={tp.id} value={tp.nombre}>
-                  {tp.nombre === "Reditos" ? "Réditos" : tp.nombre}
+              {availableTipos.map((nombre) => (
+                <option key={nombre} value={nombre}>
+                  {nombre === "Reditos" ? "Réditos" : nombre}
                 </option>
               ))}
             </select>

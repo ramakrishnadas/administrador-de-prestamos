@@ -4,16 +4,8 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
-  fetchPrestamoById,
-  fetchClienteById,
-  fetchAvalById,
-  fetchIntermediarioById,
-  fetchPrestamoInversionistasByPrestamoId,
-  fetchCronogramaById,
+  fetchPrestamoDetail,
   toTitleCaseWord,
-  fetchTiposPrestamo,
-  fetchPagosById,
-  fetchPagosBeneficiario,
   getDaysBetweenDateStrings,
   formatDateString,
   formatCurrency,
@@ -22,7 +14,7 @@ import {
 } from "@/app/lib/helpers";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import DataTable from "react-data-table-component";
-import { CronogramaPagos, Pago, TipoPrestamo } from "@/app/lib/defintions";
+import { CronogramaPagos, Pago } from "@/app/lib/defintions";
 import PaymentModal from "@/app/components/PaymentModal";
 import {
   dataTableCustomStyles,
@@ -53,80 +45,35 @@ export default function PrestamoViewPage() {
   } | null>(null);
 
   const {
-    data: prestamo,
+    data: detail,
     isLoading: isLoadingPrestamo,
     isError: isErrorPrestamo,
     refetch: refetchPrestamo,
   } = useQuery({
-    queryKey: ["prestamo", prestamoId],
-    queryFn: () => fetchPrestamoById(prestamoId),
+    queryKey: ["prestamo-detail", prestamoId],
+    queryFn: () => fetchPrestamoDetail(prestamoId),
     enabled: !!prestamoId,
   });
 
-  const { data: tiposPrestamo, isLoading: isLoadingTipoPrestamo } = useQuery({
-    queryKey: ["tipo_prestamo"],
-    queryFn: fetchTiposPrestamo,
-  });
-
-  const { data: cliente, isLoading: isLoadingCliente } = useQuery({
-    queryKey: ["cliente", prestamo?.id_cliente],
-    queryFn: () => fetchClienteById(String(prestamo?.id_cliente)),
-    enabled: !!prestamo?.id_cliente,
-  });
-
-  const { data: aval, isLoading: isLoadingAval } = useQuery({
-    queryKey: ["aval", prestamo?.id_aval],
-    queryFn: () => fetchAvalById(String(prestamo?.id_aval)),
-    enabled: !!prestamo?.id_aval,
-  });
-
-  const { data: intermediario } = useQuery({
-    queryKey: ["intermediario", prestamo?.id_intermediario],
-    queryFn: () => fetchIntermediarioById(String(prestamo?.id_intermediario)),
-    enabled: !!prestamo?.id_intermediario,
-  });
-
-  const { data: liquidacionesPrestamo = [] } = useQuery({
-    queryKey: ["pago-beneficiario", "prestamo", prestamoId],
-    queryFn: () => fetchPagosBeneficiario({ id_prestamo: prestamoId }),
-    enabled: !!prestamoId,
-  });
-
-  const {
-    data: prestamoInversionistas,
-    isLoading: isLoadingPrestamoInversionistas,
-  } = useQuery({
-    queryKey: ["prestamo-inversionista", prestamoId],
-    queryFn: () => fetchPrestamoInversionistasByPrestamoId(prestamoId),
-    enabled: !!prestamoId,
-  });
-
-  const { data: cronogramaPagos, isLoading: isLoadingCronograma } = useQuery({
-    queryKey: ["cronograma-pagos", prestamoId],
-    queryFn: () => fetchCronogramaById(prestamoId),
-    enabled: !!prestamoId,
-  });
-
-  const { data: pagos, isLoading: isLoadingPagos } = useQuery({
-    queryKey: ["pago", prestamoId],
-    queryFn: () => fetchPagosById(prestamoId),
-    enabled: !!prestamoId,
-  });
+  const prestamo = detail?.prestamo ?? null;
+  const cliente = detail?.cliente ?? null;
+  const aval = detail?.aval ?? null;
+  const intermediario = detail?.intermediario ?? null;
+  const prestamoInversionistas = detail?.inversionistas ?? [];
+  const cronogramaPagos = detail?.cronograma ?? [];
+  const pagos = useMemo(() => detail?.pagos ?? [], [detail?.pagos]);
+  const liquidacionesPrestamo = detail?.liquidaciones ?? [];
+  const tipoPrestamo = detail?.tipo_prestamo_nombre ?? "";
 
   const pagosById = useMemo(() => {
     const map = new Map<number, Pago>();
-    for (const p of pagos ?? []) {
+    for (const p of pagos) {
       map.set(p.id, p);
     }
     return map;
   }, [pagos]);
 
-  const tipoPrestamo =
-    tiposPrestamo?.find(
-      (tipo: TipoPrestamo) => tipo.id === prestamo?.id_tipo_prestamo
-    )?.nombre ?? "";
-
-  const nombresInversionistas = (prestamoInversionistas ?? [])
+  const nombresInversionistas = prestamoInversionistas
     .map((pi) => pi.nombre_completo || `ID: ${pi.id_inversionista}`)
     .filter(Boolean)
     .join(", ");
@@ -168,15 +115,11 @@ export default function PrestamoViewPage() {
       }
 
       await queryClient.invalidateQueries({ queryKey: ["prestamo"] });
+      await queryClient.invalidateQueries({
+        queryKey: ["prestamo-detail", prestamoId],
+      });
       await queryClient.invalidateQueries({ queryKey: ["prestamo", prestamoId] });
       await queryClient.invalidateQueries({ queryKey: ["pago"] });
-      await queryClient.invalidateQueries({ queryKey: ["pago", prestamoId] });
-      await queryClient.invalidateQueries({
-        queryKey: ["cronograma-pagos", prestamoId],
-      });
-      await queryClient.invalidateQueries({
-        queryKey: ["prestamo-inversionista", prestamoId],
-      });
       await queryClient.invalidateQueries({ queryKey: ["inversionista"] });
       await queryClient.invalidateQueries({ queryKey: ["pago-beneficiario"] });
 
@@ -196,15 +139,7 @@ export default function PrestamoViewPage() {
     }
   }
 
-  if (
-    isLoadingPrestamo ||
-    isLoadingCliente ||
-    isLoadingAval ||
-    isLoadingPrestamoInversionistas ||
-    isLoadingTipoPrestamo ||
-    isLoadingCronograma ||
-    isLoadingPagos
-  ) {
+  if (isLoadingPrestamo) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
         <div className="flex flex-col items-center gap-2">
@@ -292,11 +227,7 @@ export default function PrestamoViewPage() {
       selector: (row: CronogramaPagos) => row.saldo_capital_inicial,
       sortable: true,
       minWidth: "130px",
-      format: (row: CronogramaPagos) =>
-        new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: "USD",
-        }).format(parseFloat(row.saldo_capital_inicial)),
+      format: (row: CronogramaPagos) => formatCurrency(row.saldo_capital_inicial),
       sortFunction: (a: CronogramaPagos, b: CronogramaPagos) =>
         parseFloat(a.saldo_capital_inicial) -
         parseFloat(b.saldo_capital_inicial),
@@ -306,11 +237,7 @@ export default function PrestamoViewPage() {
       selector: (row: CronogramaPagos) => row.pago_capital,
       sortable: true,
       minWidth: "125px",
-      format: (row: CronogramaPagos) =>
-        new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: "USD",
-        }).format(parseFloat(row.pago_capital)),
+      format: (row: CronogramaPagos) => formatCurrency(row.pago_capital),
       sortFunction: (a: CronogramaPagos, b: CronogramaPagos) =>
         parseFloat(a.pago_capital) - parseFloat(b.pago_capital),
     },
@@ -319,11 +246,7 @@ export default function PrestamoViewPage() {
       selector: (row: CronogramaPagos) => row.pago_interes,
       sortable: true,
       minWidth: "135px",
-      format: (row: CronogramaPagos) =>
-        new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: "USD",
-        }).format(parseFloat(row.pago_interes)),
+      format: (row: CronogramaPagos) => formatCurrency(row.pago_interes),
       sortFunction: (a: CronogramaPagos, b: CronogramaPagos) =>
         parseFloat(a.pago_interes) - parseFloat(b.pago_interes),
     },
@@ -332,11 +255,7 @@ export default function PrestamoViewPage() {
       selector: (row: CronogramaPagos) => row.monto_cuota,
       sortable: true,
       minWidth: "135px",
-      format: (row: CronogramaPagos) =>
-        new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: "USD",
-        }).format(parseFloat(row.monto_cuota)),
+      format: (row: CronogramaPagos) => formatCurrency(row.monto_cuota),
       sortFunction: (a: CronogramaPagos, b: CronogramaPagos) =>
         parseFloat(a.monto_cuota) - parseFloat(b.monto_cuota),
     },
@@ -345,11 +264,7 @@ export default function PrestamoViewPage() {
       selector: (row: CronogramaPagos) => row.saldo_capital_final,
       sortable: true,
       minWidth: "140px",
-      format: (row: CronogramaPagos) =>
-        new Intl.NumberFormat("en-US", {
-          style: "currency",
-          currency: "USD",
-        }).format(parseFloat(row.saldo_capital_final)),
+      format: (row: CronogramaPagos) => formatCurrency(row.saldo_capital_final),
       sortFunction: (a: CronogramaPagos, b: CronogramaPagos) =>
         parseFloat(a.saldo_capital_final) - parseFloat(b.saldo_capital_final),
     },
@@ -530,10 +445,7 @@ export default function PrestamoViewPage() {
                 Monto Original
               </span>
               <span className="text-2xl font-bold text-gray-900">
-                {new Intl.NumberFormat("en-US", {
-                  style: "currency",
-                  currency: "USD",
-                }).format(montoNum)}
+                {formatCurrency(montoNum)}
               </span>
             </div>
             <div className="p-3 bg-emerald-50 rounded-xl">
@@ -561,10 +473,7 @@ export default function PrestamoViewPage() {
                   Saldo Restante
                 </span>
                 <span className="text-2xl font-bold text-gray-900">
-                  {new Intl.NumberFormat("en-US", {
-                    style: "currency",
-                    currency: "USD",
-                  }).format(saldoNum)}
+                  {formatCurrency(saldoNum)}
                 </span>
               </div>
               <div className="p-3 bg-amber-50 rounded-xl">
@@ -1027,18 +936,12 @@ export default function PrestamoViewPage() {
           try {
             await queryClient.invalidateQueries({ queryKey: ["prestamo"] });
             await queryClient.invalidateQueries({
+              queryKey: ["prestamo-detail", prestamoId],
+            });
+            await queryClient.invalidateQueries({
               queryKey: ["prestamo", prestamoId],
             });
             await queryClient.invalidateQueries({ queryKey: ["pago"] });
-            await queryClient.invalidateQueries({
-              queryKey: ["pago", prestamoId],
-            });
-            await queryClient.invalidateQueries({
-              queryKey: ["cronograma-pagos", prestamoId],
-            });
-            await queryClient.invalidateQueries({
-              queryKey: ["prestamo-inversionista", prestamoId],
-            });
             await queryClient.invalidateQueries({
               queryKey: ["inversionista"],
             });

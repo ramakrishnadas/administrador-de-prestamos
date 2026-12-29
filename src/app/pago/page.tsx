@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Pago } from "../lib/defintions";
 import DataTable from "react-data-table-component";
 import React from "react";
-import { fetchPagos, toTitleCaseWord, formatDateString } from "../lib/helpers";
+import { fetchPagos, formatCurrency, toTitleCaseWord, formatDateString } from "../lib/helpers";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import FilterComponent from "../components/FilterComponent";
@@ -59,24 +59,21 @@ export default function PagosPage() {
       name: 'Monto Pagado',
       selector: (row: Pago) => row.monto_total,
       sortable: true,
-      format: (row: Pago) =>
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.monto_total)),
+      format: (row: Pago) => formatCurrency(row.monto_total),
       sortFunction: (a: Pago, b: Pago) => parseFloat(a.monto_total) - parseFloat(b.monto_total),
     },
     {
       name: 'Monto Capital',
       selector: (row: Pago) => row.monto_capital,
       sortable: true,
-      format: (row: Pago) =>
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.monto_capital)),
+      format: (row: Pago) => formatCurrency(row.monto_capital),
       sortFunction: (a: Pago, b: Pago) => parseFloat(a.monto_capital) - parseFloat(b.monto_capital),
     },
     {
       name: 'Monto Intereses',
       selector: (row: Pago) => row.monto_interes,
       sortable: true,
-      format: (row: Pago) =>
-        new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(parseFloat(row.monto_interes)),
+      format: (row: Pago) => formatCurrency(row.monto_interes),
       sortFunction: (a: Pago, b: Pago) => parseFloat(a.monto_interes) - parseFloat(b.monto_interes),
     },
     {

@@ -13,6 +13,7 @@ import {
   PaymentDayRule,
   PaymentScheduleRow,
   Prestamo,
+  PrestamoDetailBundle,
   PrestamoInversionista,
   TipoComisionIntermediario,
   TipoMovimientoInversionista,
@@ -115,6 +116,14 @@ export const fetchAvalById = (id: string): Promise<Aval | null> =>
 
 export const fetchPrestamoById = (id: string): Promise<Prestamo | null> =>
   fetchJsonOrNull<Prestamo>(`/api/prestamo/${id}`, "Error al obtener préstamo");
+
+export const fetchPrestamoDetail = (
+  id: string
+): Promise<PrestamoDetailBundle | null> =>
+  fetchJsonOrNull<PrestamoDetailBundle>(
+    `/api/prestamo/${id}?include=full`,
+    "Error al obtener detalles del préstamo"
+  );
 
 export const fetchPrestamoInversionistasByPrestamoId = (
   id: string
@@ -257,13 +266,15 @@ export function getAuditEntidadLabel(entidad: string): string {
   }
 }
 
+const USD_FORMATTER = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+});
+
 export function formatCurrency(value: string | number | null | undefined): string {
   const num = typeof value === "number" ? value : parseFloat(String(value ?? "0"));
   const safe = isNaN(num) ? 0 : num;
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: "USD",
-  }).format(safe);
+  return USD_FORMATTER.format(safe);
 }
 
 export function formatComisionIntermediario(

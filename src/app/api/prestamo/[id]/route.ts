@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server";
 import { db, sql } from "@vercel/postgres";
-import { Prestamo } from "@/app/lib/defintions";
+import {
+  Aval,
+  Cliente,
+  CronogramaPagos,
+  Intermediario,
+  Pago,
+  PagoBeneficiario,
+  Prestamo,
+  PrestamoDetailBundle,
+  PrestamoInversionista,
+} from "@/app/lib/defintions";
 import { toTitleCaseWord } from "@/app/lib/helpers";
 import {
   handleApiError,
@@ -27,6 +37,17 @@ type InversionistaPayload = {
   ganancia_administrador: number | string;
 };
 
+type CronogramaPayload = {
+  numero_cuota: number;
+  fecha_limite: string;
+  saldo_capital_inicial: number;
+  pago_capital: number;
+  pago_interes: number;
+  monto_cuota: number;
+  saldo_capital_final: number;
+  estado?: string;
+};
+
 export async function GET(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
@@ -41,18 +62,102 @@ export async function GET(
       return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
     }
 
-    const data = await sql<Prestamo>`
-      SELECT * FROM prestamo WHERE id = ${parsedId};
+    const url = new URL(request.url);
+    const includeFull = url.searchParams.get("include") === "full";
+
+    if (!includeFull) {
+      const data = await sql<Prestamo>`
+        SELECT * FROM prestamo WHERE id = ${parsedId};
+      `;
+
+      if (data.rows.length === 0) {
+        return NextResponse.json(
+          { error: "Prestamo not found" },
+          { status: 404 }
+        );
+      }
+
+      return NextResponse.json(data.rows[0]);
+    }
+
+    const prestamoRes = await sql<Prestamo & { tipo_prestamo_nombre: string | null }>`
+      SELECT p.*, tp.nombre AS tipo_prestamo_nombre
+      FROM prestamo p
+      LEFT JOIN tipo_prestamo tp ON tp.id = p.id_tipo_prestamo
+      WHERE p.id = ${parsedId};
     `;
 
-    if (data.rows.length === 0) {
+    if (prestamoRes.rows.length === 0) {
       return NextResponse.json(
         { error: "Prestamo not found" },
         { status: 404 }
       );
     }
 
-    return NextResponse.json(data.rows[0]);
+    const loan = prestamoRes.rows[0];
+
+    const [
+      clienteRes,
+      avalRes,
+      interRes,
+      invRes,
+      cronRes,
+      pagosRes,
+      liqRes,
+    ] = await Promise.all([
+      sql<Cliente>`SELECT * FROM cliente WHERE id = ${loan.id_cliente};`,
+      loan.id_aval
+        ? sql<Aval>`SELECT * FROM aval WHERE id = ${loan.id_aval};`
+        : Promise.resolve({ rows: [] as Aval[] }),
+      loan.id_intermediario
+        ? sql<Intermediario>`SELECT * FROM intermediario WHERE id = ${loan.id_intermediario};`
+        : Promise.resolve({ rows: [] as Intermediario[] }),
+      sql<PrestamoInversionista>`
+        SELECT pi.*, i.nombre_completo, i.email
+        FROM prestamo_inversionista pi
+        LEFT JOIN inversionista i ON pi.id_inversionista = i.id
+        WHERE pi.id_prestamo = ${parsedId}
+        ORDER BY pi.id_inversionista ASC;
+      `,
+      sql<CronogramaPagos>`
+        SELECT * FROM cronograma_pagos
+        WHERE id_prestamo = ${parsedId}
+        ORDER BY numero_cuota ASC;
+      `,
+      sql<Pago>`
+        SELECT * FROM pago
+        WHERE id_prestamo = ${parsedId}
+        ORDER BY fecha DESC, id DESC;
+      `,
+      sql<PagoBeneficiario>`
+        SELECT
+          pb.*,
+          COALESCE(inv.nombre_completo, inter.nombre_completo) AS beneficiario_nombre,
+          pg.fecha AS pago_fecha,
+          cp.numero_cuota
+        FROM pago_beneficiario pb
+        LEFT JOIN inversionista inv ON inv.id = pb.id_inversionista
+        LEFT JOIN intermediario inter ON inter.id = pb.id_intermediario
+        LEFT JOIN pago pg ON pg.id = pb.id_pago
+        LEFT JOIN cronograma_pagos cp ON cp.id_pago = pb.id_pago
+        WHERE pb.id_prestamo = ${parsedId}
+        ORDER BY pb.created_at DESC, pb.id DESC;
+      `,
+    ]);
+
+    const bundle: PrestamoDetailBundle = {
+      prestamo: loan,
+      tipo_prestamo_nombre: loan.tipo_prestamo_nombre ?? "",
+      cliente: clienteRes.rows[0] ?? null,
+      aval: avalRes.rows[0] ?? null,
+      intermediario: interRes.rows[0] ?? null,
+      inversionistas: invRes.rows,
+      cronograma: cronRes.rows,
+      pagos: pagosRes.rows,
+      liquidaciones: liqRes.rows,
+    };
+
+    return NextResponse.json(bundle);
   } catch (error) {
     return handleApiError(error, "Error fetching prestamo");
   }
@@ -90,6 +195,7 @@ export async function PUT(
       tipo_comision_intermediario?: unknown;
       valor_comision_intermediario?: unknown;
       inversionistas?: InversionistaPayload[];
+      cronogramaPagos?: CronogramaPayload[];
     }>(request);
     if (!parsedBody.ok) return parsedBody.response;
 
@@ -109,6 +215,7 @@ export async function PUT(
       tipo_comision_intermediario,
       valor_comision_intermediario,
       inversionistas,
+      cronogramaPagos,
     } = parsedBody.data;
 
     const clienteId = parsePositiveInt(id_cliente);
@@ -409,6 +516,54 @@ export async function PUT(
               );
             `;
           }
+        }
+      }
+
+      // Regenerate payment schedule on edit when requested & loan has 0 recorded payments
+      if (Array.isArray(cronogramaPagos) && cronogramaPagos.length > 0) {
+        const pagosCountRes = await client.sql<{ count: number }>`
+          SELECT COUNT(*)::int AS count FROM pago WHERE id_prestamo = ${parsedId};
+        `;
+        if (Number(pagosCountRes.rows[0]?.count ?? 0) > 0) {
+          throw new HttpError(
+            409,
+            "No se puede regenerar el cronograma de un préstamo que ya tiene pagos registrados."
+          );
+        }
+
+        await client.sql`
+          DELETE FROM cronograma_pagos WHERE id_prestamo = ${parsedId};
+        `;
+
+        for (const cuota of cronogramaPagos) {
+          const cuotaNum = parsePositiveInt(cuota.numero_cuota);
+          if (
+            !cuotaNum ||
+            !cuota.fecha_limite ||
+            cuota.saldo_capital_inicial === undefined ||
+            cuota.pago_capital === undefined ||
+            cuota.pago_interes === undefined ||
+            cuota.monto_cuota === undefined ||
+            cuota.saldo_capital_final === undefined
+          ) {
+            throw new HttpError(
+              400,
+              "Campos obligatorios faltantes en el cronograma de pagos"
+            );
+          }
+
+          await client.sql`
+            INSERT INTO cronograma_pagos (
+              id_prestamo, numero_cuota, fecha_limite,
+              saldo_capital_inicial, pago_capital, pago_interes,
+              monto_cuota, saldo_capital_final, estado
+            )
+            VALUES (
+              ${parsedId}, ${cuotaNum}, ${cuota.fecha_limite},
+              ${cuota.saldo_capital_inicial}, ${cuota.pago_capital}, ${cuota.pago_interes},
+              ${cuota.monto_cuota}, ${cuota.saldo_capital_final}, ${cuota.estado ?? "pendiente"}
+            );
+          `;
         }
       }
 
